@@ -10,6 +10,7 @@ import app.kultr.dl.data.ServerRepository
 import app.kultr.dl.data.TasteStore
 import app.kultr.dl.data.SettingsRepository
 import app.kultr.dl.data.db.KultrDLDatabase
+import app.kultr.dl.engine.BandcampWeb
 import app.kultr.dl.engine.Downloads
 import app.kultr.dl.engine.MediaSaver
 import app.kultr.dl.engine.PhoneMusic
@@ -66,6 +67,7 @@ class AppGraph(val app: Application) {
             val s = settings.settings.value
             if (s.spotifyClientId.isNotBlank() && s.spotifyClientSecret.isNotBlank()) s.spotifyClientId.trim() to s.spotifyClientSecret.trim() else null
         },
+        bandcampBrowser = BandcampWeb(app),
     )
 
     val resolver = StreamResolver(library, catalog, ytDlp, settings, scope, navidrome = { navidrome.client(http) }, http = okHttp)

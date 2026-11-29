@@ -91,6 +91,12 @@ YouTube, SoundCloud, Bandcamp and the other sites it supports. yt-dlp updates
 itself from inside the app (Settings → Engine), so a change on YouTube's side is
 fixed without a new release.
 
+Bandcamp turns away requests that don't come from a browser, yt-dlp's
+included. KultrDL reads Bandcamp's track and album pages and its search in a
+WebView that is never shown, which connects the way Chrome does, and plays and
+downloads the 128 kbps MP3 stream those pages offer, the same one Bandcamp's
+own player uses.
+
 Spotify, Apple Music, Deezer, Tidal, Qobuz and Amazon Music protect their
 streams, and KultrDL does not get around that. They are used for what they
 publish openly — search, links, track lists, titles, artwork — and each of their

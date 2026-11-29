@@ -258,7 +258,7 @@ class Downloads(
         )
         val options = settings.settings.value
         onProgress(0f, "Finding the recording…")
-        val source = resolver.sourceUrl(track)
+        val source = resolver.downloadSource(track)
 
         val dir = File(context.cacheDir, "downloads/${Text.fileName(row.trackId, 60)}")
         dir.deleteRecursively()

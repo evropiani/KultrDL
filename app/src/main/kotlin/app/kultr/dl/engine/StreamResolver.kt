@@ -184,6 +184,7 @@ class StreamResolver(
 
     private suspend fun fetch(trackId: String): Resolved {
         val track = library.track(trackId) ?: throw IOException("Unknown track")
+        if (track.source == Source.BANDCAMP) bandcamp(track)?.let { return it }
         val source = sourceUrl(track)
         val profile = if (YouTubeProfile.isYouTube(source)) current.getOrPut(trackId) { preferred } else null
         val format = when (settings.settings.value.streamQuality) {
@@ -195,6 +196,34 @@ class StreamResolver(
         StreamDns.pin(remote.url)
         cache[trackId] = Cached(remote, expiry(remote.url))
         return remote
+    }
+
+    /**
+     * A Bandcamp track's stream, read from its page (yt-dlp can't read Bandcamp
+     * any more: it needs to pass for a browser). Null when the page couldn't be
+     * read, and yt-dlp gets to try.
+     */
+    private suspend fun bandcamp(track: Track): Resolved.Remote? {
+        val page = track.streamUrl ?: track.pageUrl ?: return null
+        val url = try {
+            catalog.bandcamp.stream(page, track.id)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "Couldn't read the Bandcamp page of ${track.id}: ${describe(e)}")
+            null
+        } ?: return null
+        val remote = Resolved.Remote(url, emptyMap(), hls = false)
+        cache[track.id] = Cached(remote, expiry(url))
+        return remote
+    }
+
+    /** What yt-dlp should download for [track]: for Bandcamp the stream itself, otherwise the page [sourceUrl] finds. */
+    suspend fun downloadSource(track: Track): String {
+        if (track.source == Source.BANDCAMP) {
+            (cache[track.id]?.takeIf { it.expiresAt > System.currentTimeMillis() }?.value ?: bandcamp(track))?.let { return it.url }
+        }
+        return sourceUrl(track)
     }
 
     /**
@@ -251,6 +280,8 @@ class StreamResolver(
         fun expiry(url: String): Long {
             val now = System.currentTimeMillis()
             val expire = Regex("[?&/]expire[=/](\\d+)").find(url)?.groupValues?.get(1)?.toLongOrNull()
+                // Bandcamp's streams say when they expire in "ts".
+                ?: Regex("[?&]ts=(\\d{10})").find(url)?.takeIf { "bcbits.com" in url }?.groupValues?.get(1)?.toLongOrNull()
             return if (expire != null) {
                 minOf(expire * 1000 - 10 * 60_000, now + 4 * 3600_000L).coerceAtLeast(now + 60_000)
             } else {
