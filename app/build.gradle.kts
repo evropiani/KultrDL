@@ -5,11 +5,11 @@ plugins {
     alias(libs.plugins.ksp)
 }
 
-// Release signing: a private key from the environment when one is given
-// (KULTRDL_KEYSTORE_FILE), otherwise the public release key kept in the
-// repository, so every build of a release installs over the last one.
+// Release signing: only with the private key from the environment
+// (KULTRDL_KEYSTORE_FILE, set by the release workflow from repository
+// secrets). Without it a release build is left unsigned. No signing key is
+// ever kept in this repository.
 val envKeystore = System.getenv("KULTRDL_KEYSTORE_FILE")?.let { file(it) }?.takeIf { it.isFile }
-val publicKeystore = rootProject.file("signing/kultrdl-release.p12")
 
 android {
     namespace = "app.kultr.dl"
@@ -31,19 +31,13 @@ android {
                 storePassword = System.getenv("KULTRDL_KEYSTORE_PASSWORD")
                 keyAlias = System.getenv("KULTRDL_KEY_ALIAS") ?: "kultrdl"
                 keyPassword = System.getenv("KULTRDL_KEY_PASSWORD") ?: System.getenv("KULTRDL_KEYSTORE_PASSWORD")
-            } else {
-                storeFile = publicKeystore
-                storeType = "PKCS12"
-                storePassword = "kultrdl-public"
-                keyAlias = "kultrdl"
-                keyPassword = "kultrdl-public"
             }
         }
     }
 
     buildTypes {
         release {
-            if (envKeystore != null || publicKeystore.isFile) signingConfig = signingConfigs.getByName("release")
+            if (envKeystore != null) signingConfig = signingConfigs.getByName("release")
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")

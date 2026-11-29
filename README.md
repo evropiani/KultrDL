@@ -146,15 +146,17 @@ release (the **Release** workflow skips versions that already have one); a
 
 ### Signing
 
-Releases are signed with the key in `signing/kultrdl-release.p12`, so each one
-installs over the last. That key is public (it is in this repository), which
-means it keeps updates working but does not prove who built an APK — install
-KultrDL only from this repository's releases. To sign with a private key
-instead, add the repository secrets `KULTRDL_KEYSTORE_BASE64` (the PKCS#12
-keystore, base64-encoded), `KULTRDL_KEYSTORE_PASSWORD` and optionally
-`KULTRDL_KEY_ALIAS` (default `kultrdl`); the release workflow then uses it.
-Changing keys means uninstalling the old app once, so back up the library
-first (Settings → Backup and reset).
+Releases are signed with a private key that is kept only in the repository
+secrets `KULTRDL_KEYSTORE_BASE64` (the PKCS#12 keystore, base64-encoded),
+`KULTRDL_KEYSTORE_PASSWORD` and `KULTRDL_KEY_ALIAS`. The release workflow
+stops if they are missing; no signing key is ever committed to this
+repository. A local `assembleRelease` without `KULTRDL_KEYSTORE_FILE` builds
+an unsigned APK.
+
+Releases up to v1.3.0 were signed with a key that was public in this
+repository. The first release signed with the new key cannot install over
+them: back up the library (Settings → Backup and reset), uninstall the old
+app once, then install the new one.
 
 ## How it is put together
 
