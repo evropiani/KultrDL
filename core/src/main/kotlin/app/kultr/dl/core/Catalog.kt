@@ -13,6 +13,7 @@ import app.kultr.dl.core.model.Track
 import app.kultr.dl.core.net.Http
 import app.kultr.dl.core.sources.AppleMusic
 import app.kultr.dl.core.sources.Bandcamp
+import app.kultr.dl.core.sources.BandcampBrowser
 import app.kultr.dl.core.sources.Deezer
 import app.kultr.dl.core.sources.Odesli
 import app.kultr.dl.core.sources.Spotify
@@ -37,13 +38,15 @@ class Catalog(
     private val extractor: MediaExtractor,
     private val country: () -> String,
     spotifyCredentials: () -> Pair<String, String>?,
+    /** Reads Bandcamp the way a browser does; without one, Bandcamp turns most requests away. */
+    bandcampBrowser: BandcampBrowser? = null,
 ) {
     val youTubeMusic = YouTubeMusic(http)
     val youTube = YouTube(http)
     val apple = AppleMusic(http, country)
     val deezer = Deezer(http)
     val spotify = Spotify(http, spotifyCredentials)
-    val bandcamp = Bandcamp(http)
+    val bandcamp = Bandcamp(http, bandcampBrowser)
     private val odesli = Odesli(http)
     private val web = WebPage(http)
     private val http = http
@@ -141,8 +144,28 @@ class Catalog(
             }
             Source.TIDAL, Source.AMAZON_MUSIC -> odesliLink(target)
             Source.QOBUZ -> pageLink(target)
-            Source.YOUTUBE, Source.SOUNDCLOUD, Source.BANDCAMP, Source.WEB -> extract(target.url)
+            Source.BANDCAMP -> bandcampLink(target.url)
+            Source.YOUTUBE, Source.SOUNDCLOUD, Source.WEB -> extract(target.url)
             Source.NAVIDROME, Source.PHONE, Source.LISTENBRAINZ -> extract(target.url)
+        }
+    }
+
+    /** Bandcamp's own page first; yt-dlp when there's no browser to read it with or it found nothing. */
+    private suspend fun bandcampLink(url: String): LinkResult {
+        val error = try {
+            bandcamp.open(url)?.let { return it }
+            null
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            e
+        }
+        return try {
+            extract(url)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            throw error ?: e
         }
     }
 
