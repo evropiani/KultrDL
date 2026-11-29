@@ -24,6 +24,16 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v4
 
+      # Checks build with a throwaway key made on the runner, so release APKs
+      # can be signed and installed without the real key (see README → Signing).
+      - name: Throwaway signing key for this check
+        run: |
+          keytool -genkeypair -noprompt -storetype PKCS12 -keystore "$RUNNER_TEMP/ci.p12" \
+            -alias kultrdl -keyalg RSA -keysize 2048 -validity 1 \
+            -dname "CN=KultrDL CI" -storepass ci-only-key -keypass ci-only-key
+          echo "KULTRDL_KEYSTORE_FILE=$RUNNER_TEMP/ci.p12" >> "$GITHUB_ENV"
+          echo "KULTRDL_KEYSTORE_PASSWORD=ci-only-key" >> "$GITHUB_ENV"
+
       - name: Test, build and lint
         run: |
           set -o pipefail

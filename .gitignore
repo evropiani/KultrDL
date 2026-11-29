@@ -11,4 +11,9 @@ build/
 *.keystore
 *.jks
 *.p12
-!signing/*.p12
+
+# Signing keys and credentials: never commit (see CLAUDE.md)
+*.p8
+*.pem
+*.mobileprovision
+.env

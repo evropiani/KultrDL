@@ -63,8 +63,8 @@ jobs:
           fi
           echo "VERSION=$VERSION" >> "$GITHUB_ENV"
 
-      # A private key, when one is set up as repository secrets, replaces
-      # the public release key in signing/ (see README → Signing).
+      # Releases are signed only with the private key kept in repository
+      # secrets (see README → Signing). Without it the release stops here.
       - if: env.SKIP != '1'
         name: Private signing key
         env:
@@ -75,7 +75,8 @@ jobs:
             echo "KULTRDL_KEYSTORE_FILE=$RUNNER_TEMP/kultrdl.p12" >> "$GITHUB_ENV"
             echo "Signing with the private key from repository secrets."
           else
-            echo "Signing with the public release key in signing/."
+            echo "::error::The repository secret KULTRDL_KEYSTORE_BASE64 is missing, so the release cannot be signed."
+            exit 1
           fi
 
       - if: env.SKIP != '1'
