@@ -11,15 +11,19 @@ import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.core.content.ContextCompat
 import androidx.core.content.edit
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.kultr.dl.core.links.Links
+import app.kultr.dl.ui.AnnouncementLayer
 import app.kultr.dl.ui.KultrDLUi
 import app.kultr.dl.ui.UiRequests
 import app.kultr.dl.ui.rememberAccent
@@ -53,7 +57,10 @@ class KultrDLActivity : ComponentActivity() {
                 enableEdgeToEdge(statusBarStyle = style, navigationBarStyle = style)
             }
             KultrTheme(settings, accent) {
-                KultrDLUi(UiRequests(openPlayer, openDownloads, sharedLink, openHome))
+                Box(Modifier.fillMaxSize(), propagateMinConstraints = true) {
+                    KultrDLUi(UiRequests(openPlayer, openDownloads, sharedLink, openHome))
+                    AnnouncementLayer(app = "KultrDL")
+                }
             }
         }
     }
