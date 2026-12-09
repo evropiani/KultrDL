@@ -8,6 +8,7 @@ import app.kultr.dl.core.sources.Subsonic
 import app.kultr.dl.core.model.Track
 import app.kultr.dl.core.util.at
 import app.kultr.dl.core.util.list
+import app.kultr.dl.core.util.long
 import app.kultr.dl.core.util.parseJson
 import app.kultr.dl.core.util.str
 import app.kultr.dl.data.Library
@@ -22,6 +23,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonElement
@@ -49,7 +51,11 @@ class StreamResolver(
 ) {
     sealed interface Resolved {
         data class Local(val uri: Uri) : Resolved
-        data class Remote(val url: String, val headers: Map<String, String>, val hls: Boolean) : Resolved
+        /**
+         * [availableAt]: when YouTube says the stream may be held back until
+         * (epoch seconds), for as long as its pre-roll ads would have played.
+         */
+        data class Remote(val url: String, val headers: Map<String, String>, val hls: Boolean, val availableAt: Long? = null) : Resolved
     }
 
     /** [checked]: its first bytes came back, so it will start at once. */
@@ -62,6 +68,9 @@ class StreamResolver(
     /** YouTube profiles already refused for a track, and the one it is on now. */
     private val tried = ConcurrentHashMap<String, MutableSet<YouTubeProfile>>()
     private val current = ConcurrentHashMap<String, YouTubeProfile>()
+
+    /** Songs that play with yt-dlp's own choice only because of something about them, not the network. */
+    private val unlearned: MutableSet<String> = ConcurrentHashMap.newKeySet()
 
     private val preferred: YouTubeProfile get() = settings.settings.value.youtubeProfile
 
@@ -81,6 +90,7 @@ class StreamResolver(
     /** [trackId] is playing: its profile works, so start with it from now on. */
     fun onPlaying(trackId: String) {
         tried.remove(trackId)
+        if (unlearned.remove(trackId)) return
         val profile = current[trackId] ?: return
         if (profile != preferred) settings.update { it.copy(youtubeProfile = profile) }
     }
@@ -117,30 +127,92 @@ class StreamResolver(
     }
 
     /** Resolves [trackId] and checks its stream; says how it will play. */
-    private suspend fun ready(trackId: String): String {
-        repeat(YouTubeProfile.entries.size) {
-            val remote = when (val resolved = resolve(trackId)) {
-                is Resolved.Local -> return "on this phone"
-                is Resolved.Remote -> resolved
-            }
-            val youTube = current[trackId] != null
-            if (remote.hls || http == null || own(trackId) != null) return "stream found"
-            val code = withContext(Dispatchers.IO) { firstBytes(http, remote) }
-            when {
-                code in 200..299 -> {
-                    cache.computeIfPresent(trackId) { _, c -> if (c.value == remote) c.copy(checked = true) else c }
-                    return "stream checked"
-                }
-                code == 403 && youTube && tryNextProfile(trackId) ->
-                    Log.i(TAG, "YouTube refused the stream of $trackId ahead of time; trying another client")
-                else -> throw IOException("its stream answered HTTP $code")
-            }
-        }
-        throw IOException("YouTube refused every client")
+    private suspend fun ready(trackId: String): String = when (prepare(trackId)) {
+        is Resolved.Local -> "on this phone"
+        is Resolved.Remote -> if (cache[trackId]?.checked == true) "stream checked" else "stream found"
     }
 
-    /** The answer to a request for the stream's first kilobyte (read, so the connection stays open for the player). */
-    private fun firstBytes(client: OkHttpClient, remote: Resolved.Remote): Int {
+    /**
+     * What the player opens for [trackId]: resolved and, for a stream from
+     * YouTube, its first bytes fetched before the player gets it. A stream
+     * YouTube refuses (403), or a client that gets no stream at all, is
+     * answered at once with the next client, instead of after the player
+     * has given up on it.
+     *
+     * YouTube says how long a video's pre-roll ads would have played, and
+     * may hold its stream back until then. Most streams aren't held back,
+     * so the stream is asked for at once; only when it's refused while the
+     * ads would still be playing is it asked for again once they're over.
+     */
+    suspend fun prepare(trackId: String): Resolved {
+        var fellBack = false
+        repeat(YouTubeProfile.entries.size + 1) {
+            val resolved = try {
+                resolve(trackId)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                val profile = current[trackId] ?: throw e
+                when {
+                    YouTubeProfile.clientFailed(e) && tryNextProfile(trackId) -> {
+                        Log.i(TAG, "The ${profile.label} got no stream for $trackId (${describe(e)}); trying another")
+                        return@repeat
+                    }
+                    // An error the client may have caused: let yt-dlp choose once before giving up.
+                    !fellBack && !YouTubeProfile.isGone(e) && profile != YouTubeProfile.DEFAULT &&
+                        YouTubeProfile.DEFAULT !in tried[trackId].orEmpty() -> {
+                        fellBack = true
+                        unlearned += trackId
+                        tried.getOrPut(trackId) { mutableSetOf() }.add(profile)
+                        current[trackId] = YouTubeProfile.DEFAULT
+                        invalidate(trackId)
+                        Log.i(TAG, "The ${profile.label} failed for $trackId (${describe(e)}); letting yt-dlp choose")
+                        return@repeat
+                    }
+                    else -> throw e
+                }
+            }
+            val remote = resolved as? Resolved.Remote ?: return resolved
+            val youTube = current[trackId] != null
+            if (!youTube || remote.hls || http == null) return remote
+            if (cache[trackId]?.let { it.value == remote && it.checked } == true) return remote
+            val code = try {
+                withContext(Dispatchers.IO) { firstBytes(http, remote) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: IOException) {
+                // Not a refusal: the player asks again itself.
+                return remote
+            }
+            if (code in 200..299) {
+                cache.computeIfPresent(trackId) { _, c -> if (c.value == remote) c.copy(checked = true) else c }
+                return remote
+            }
+            if (code in REFUSED && tryNextProfile(trackId)) {
+                Log.i(TAG, "YouTube refused the stream of $trackId (HTTP $code); trying another client")
+                return@repeat
+            }
+            throw IOException("its stream answered HTTP $code")
+        }
+        throw IOException("YouTube refused every way of playing this song on this network. Try Settings → Engine → Test YouTube.")
+    }
+
+    /**
+     * The answer to a request for the stream's first kilobyte (read, so the
+     * connection stays open for the player). A stream refused while its
+     * pre-roll ads would still be playing is asked for again once they're
+     * over (at most half a minute on).
+     */
+    private suspend fun firstBytes(client: OkHttpClient, remote: Resolved.Remote): Int {
+        val code = headCode(client, remote)
+        val wait = remote.availableAt?.let { it * 1000 - System.currentTimeMillis() } ?: 0
+        if (code !in REFUSED || wait <= 0) return code
+        Log.i(TAG, "Stream held back for its pre-roll ads; asking again in ${wait / 1000} s")
+        delay(wait.coerceAtMost(30_000) + 500)
+        return headCode(client, remote)
+    }
+
+    private fun headCode(client: OkHttpClient, remote: Resolved.Remote): Int {
         val request = Request.Builder().url(remote.url).headers(remote.headers.toHeaders()).header("Range", "bytes=0-1023").build()
         return client.newCall(request).execute().use { response ->
             response.body.bytes()
@@ -263,6 +335,9 @@ class StreamResolver(
     companion object {
         private const val TAG = "KultrDL"
 
+        /** How YouTube answers a stream link it won't serve. */
+        private val REFUSED = setOf(401, 403, 410)
+
         fun pickStream(json: JsonElement): Resolved.Remote? {
             val chosen: JsonElement = json.at("requested_formats").list
                 .firstOrNull { it.at("vcodec").str == "none" || it.at("acodec").str.let { a -> a != null && a != "none" } }
@@ -273,7 +348,8 @@ class StreamResolver(
                 ?.toMap()
                 .orEmpty()
             val protocol = (chosen.at("protocol").str ?: json.at("protocol").str).orEmpty()
-            return Resolved.Remote(url, headers, hls = protocol.startsWith("m3u8") || url.contains(".m3u8"))
+            val availableAt = (chosen.at("available_at").long ?: json.at("available_at").long)?.takeIf { it > 0 }
+            return Resolved.Remote(url, headers, hls = protocol.startsWith("m3u8") || url.contains(".m3u8"), availableAt = availableAt)
         }
 
         /** Stream links carry their expiry; stop using them ten minutes before. */

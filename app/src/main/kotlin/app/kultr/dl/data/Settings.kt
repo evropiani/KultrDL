@@ -24,10 +24,11 @@ enum class ReleaseAlerts(val label: String) { OFF("Off"), WEEKLY("Weekly summary
 @Serializable
 data class Settings(
     val theme: ThemeMode = ThemeMode.SYSTEM,
-    val accentFromArtwork: Boolean = true,
-    val accent: String = "#7c8cff",
+    /** Kultr's look: one orange, and the artwork kept to itself. Either can be switched back on. */
+    val accentFromArtwork: Boolean = false,
+    val accent: String = "#ff7a3d",
     val reduceMotion: Boolean = false,
-    val backdropArtwork: Boolean = true,
+    val backdropArtwork: Boolean = false,
     val searchSource: Source = Source.YOUTUBE_MUSIC,
     val country: String = "",
     val spotifyClientId: String = "",
@@ -42,7 +43,7 @@ data class Settings(
     val streamQuality: StreamQuality = StreamQuality.HIGH,
     /** Karousel: when the queue runs out, similar music keeps playing (the shuffle button's third state). */
     val karousel: Boolean = false,
-    val youtubeProfile: YouTubeProfile = YouTubeProfile.DEFAULT,
+    val youtubeProfile: YouTubeProfile = YouTubeProfile.VISIONOS,
     val autoUpdateEngine: Boolean = true,
     val lastEngineCheck: Long = 0,
     // Recommendations

@@ -16,7 +16,7 @@ import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import app.kultr.dl.KultrDLApp
-import app.kultr.dl.MainActivity
+import app.kultr.dl.KultrDLActivity
 import app.kultr.dl.R
 import app.kultr.dl.core.model.Track
 import app.kultr.dl.core.remote.Remote
@@ -276,7 +276,7 @@ class Downloads(
                 "--postprocessor-args", "Metadata+ffmpeg_o:" + metadataArgs(track),
                 "-o", File(dir, "audio.%(ext)s").absolutePath,
             )
-            // YouTube may refuse one way of asking for the stream (HTTP 403) and accept another.
+            // YouTube may refuse one way of asking for the stream (HTTP 403, or no audio) and accept another.
             val profiles: List<YouTubeProfile?> =
                 if (YouTubeProfile.isYouTube(source)) options.youtubeProfile.order() else listOf(null)
             for ((attempt, profile) in profiles.withIndex()) {
@@ -290,7 +290,7 @@ class Downloads(
                     if (profile != null) resolver.remember(profile)
                     break
                 } catch (e: YoutubeDLException) {
-                    if (profile == null || attempt == profiles.lastIndex || !YouTubeProfile.isForbidden(e)) throw e
+                    if (profile == null || attempt == profiles.lastIndex || !YouTubeProfile.clientFailed(e)) throw e
                     Log.i("KultrDL", "YouTube refused ${profile.label} for ${row.trackId}; trying ${profiles[attempt + 1]?.label}")
                     dir.listFiles()?.forEach { it.delete() }
                     onProgress(0f, "Trying another way…")
@@ -454,7 +454,7 @@ class DownloadWorker(context: Context, params: WorkerParameters) : CoroutineWork
             val open = PendingIntent.getActivity(
                 context,
                 1,
-                Intent(context, MainActivity::class.java).putExtra(MainActivity.EXTRA_OPEN_DOWNLOADS, true)
+                Intent(context, KultrDLActivity::class.java).putExtra(KultrDLActivity.EXTRA_OPEN_DOWNLOADS, true)
                     .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
                 PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
             )

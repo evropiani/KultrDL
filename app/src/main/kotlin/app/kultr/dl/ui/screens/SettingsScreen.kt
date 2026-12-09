@@ -6,9 +6,12 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -18,13 +21,14 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.AutoAwesome
@@ -54,6 +58,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
@@ -73,9 +78,10 @@ import app.kultr.dl.data.ThemeMode
 import app.kultr.dl.data.describe
 import app.kultr.dl.engine.YouTubeProfile
 import app.kultr.dl.engine.YtDlp
+import app.kultr.dl.ui.AppIcon
 import app.kultr.dl.ui.LocalActions
-import app.kultr.dl.ui.chromePadding
 import app.kultr.dl.ui.Routes
+import app.kultr.dl.ui.chromePadding
 import app.kultr.dl.ui.components.ConfirmDialog
 import app.kultr.dl.ui.components.DestinationPicker
 import app.kultr.dl.ui.components.FormatPicker
@@ -252,9 +258,56 @@ private fun PlaybackSettings(s: Settings, update: ((Settings) -> Settings) -> Un
 @Composable
 private fun AppearanceSettings(s: Settings, update: ((Settings) -> Settings) -> Unit) {
     Choice("Theme", ThemeMode.entries.map { it to it.label }, s.theme) { v -> update { it.copy(theme = v) } }
+    AppIconChoice()
     Toggle("Colour from the artwork", s.accentFromArtwork, hint = "Tint the app with the colour of what's playing.") { v -> update { it.copy(accentFromArtwork = v) } }
     Toggle("Artwork behind pages", s.backdropArtwork, hint = "Blurred cover art of what's playing behind every page.") { v -> update { it.copy(backdropArtwork = v) } }
     Toggle("Reduce motion", s.reduceMotion) { v -> update { it.copy(reduceMotion = v) } }
+}
+
+/** The icon on the home screen: Cream, or one of the other K apps' three. */
+@Composable
+private fun AppIconChoice() {
+    val context = LocalContext.current
+    val messages = LocalActions.current.graph.messages
+    val colors = Kultr.colors
+    var chosen by remember { mutableStateOf(AppIcon.current(context)) }
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
+        Text("App icon", style = MaterialTheme.typography.bodyLarge, color = colors.ink)
+        Spacer(Modifier.height(8.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            AppIcon.entries.forEach { icon ->
+                val selected = icon == chosen
+                val shape = RoundedCornerShape(14.dp)
+                Column(
+                    Modifier
+                        .clip(RoundedCornerShape(12.dp))
+                        .clickable {
+                            if (icon != chosen) {
+                                AppIcon.use(context, icon)
+                                chosen = icon
+                                messages.show("App icon: ${icon.label}. The home screen shows it in a moment.")
+                            }
+                        }
+                        .padding(4.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Box(
+                        Modifier
+                            .size(56.dp)
+                            .clip(shape)
+                            .background(Color(icon.background))
+                            .border(if (selected) 3.dp else 1.dp, if (selected) colors.accent else colors.line, shape),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        // The launcher shows the middle two thirds of the icon's layer.
+                        Image(painterResource(icon.foreground), contentDescription = null, modifier = Modifier.requiredSize(84.dp))
+                    }
+                    Spacer(Modifier.height(4.dp))
+                    Text(icon.label, style = MaterialTheme.typography.labelMedium, color = if (selected) colors.accent else colors.ink2)
+                }
+            }
+        }
+    }
 }
 
 @Composable

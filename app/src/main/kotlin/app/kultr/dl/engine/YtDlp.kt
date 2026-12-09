@@ -84,20 +84,23 @@ class YtDlp(private val context: Context, private val scope: CoroutineScope) : M
     }
 
     /**
-     * After an install or update, run yt-dlp once, so a broken engine shows up
-     * in Settings (and in the log) straight away rather than at the first song.
+     * Runs yt-dlp once as the app opens. After an install or update that
+     * shows a broken engine in Settings (and in the log) straight away
+     * rather than at the first song; on any other launch it reads Python
+     * and yt-dlp from storage once, so the first song doesn't wait for that.
      */
     private suspend fun selfCheck() {
         val prefs = context.getSharedPreferences("kultrdl.engine", Context.MODE_PRIVATE)
         val build = BuildConfig.VERSION_CODE
-        if (prefs.getInt("checkedBuild", -1) == build) return
+        val checked = prefs.getInt("checkedBuild", -1) == build
         try {
             val out = run(listOf("--version")).out.trim()
-            Log.i(TAG, "yt-dlp runs: $out")
+            if (!checked) Log.i(TAG, "yt-dlp runs: $out")
             prefs.edit { putInt("checkedBuild", build) }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Throwable) {
+            if (checked) return
             Log.e(TAG, "yt-dlp doesn't run", e)
             state.value = Status.Failed(reason(e))
         }

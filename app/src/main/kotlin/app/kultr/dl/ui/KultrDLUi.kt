@@ -63,7 +63,7 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import app.kultr.dl.KultrDLApp
-import app.kultr.dl.MainActivity
+import app.kultr.dl.KultrDLActivity
 import app.kultr.dl.core.util.ArtworkColor
 import app.kultr.dl.data.MessageKind
 import app.kultr.dl.data.Settings
@@ -191,7 +191,7 @@ fun KultrDLUi(requests: UiRequests) {
             },
             dialogs = dialogs,
             askStoragePermission = {
-                if (Build.VERSION.SDK_INT < 29) (context as? MainActivity)?.storagePermission?.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE)
+                if (Build.VERSION.SDK_INT < 29) (context as? KultrDLActivity)?.storagePermission?.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE)
             },
         )
     }

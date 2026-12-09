@@ -49,12 +49,12 @@ import app.kultr.dl.ui.CollectionCache
 import app.kultr.dl.ui.LocalActions
 import app.kultr.dl.ui.LocalBlocks
 import app.kultr.dl.ui.chromePadding
-import app.kultr.dl.ui.components.AccentWash
 import app.kultr.dl.ui.components.ArtworkFill
 import app.kultr.dl.ui.components.EmptyState
 import app.kultr.dl.ui.components.Eyebrow
 import app.kultr.dl.ui.components.Loading
 import app.kultr.dl.ui.components.Pill
+import app.kultr.dl.ui.components.WideButton
 import app.kultr.dl.ui.components.trackItems
 import app.kultr.dl.ui.theme.Kultr
 
@@ -87,7 +87,6 @@ fun CollectionScreen(id: String) {
     }
 
     Box(Modifier.fillMaxSize()) {
-        AccentWash()
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = chromePadding())) {
             item(key = "back") {
                 IconButton(onClick = { actions.back() }, modifier = Modifier.statusBarsPadding().padding(start = 4.dp)) {
@@ -156,12 +155,15 @@ private fun Actions(c: Collection) {
     val blocks = LocalBlocks.current
     val feed by actions.graph.recommender.feed.collectAsStateWithLifecycle()
     val mix = if (c.id.startsWith("mix:")) feed?.mixes?.firstOrNull { "mix:" + it.id == c.id } else null
+    // Play and Shuffle side by side, as on Kultr's album pages; the rest in a row under them.
+    Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        WideButton("Play", Icons.Rounded.PlayArrow, onClick = { actions.play(c.tracks) }, modifier = Modifier.weight(1f))
+        WideButton("Shuffle", Icons.Rounded.Shuffle, onClick = { actions.shuffle(c.tracks) }, modifier = Modifier.weight(1f))
+    }
     Row(
-        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 4.dp),
+        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 6.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Pill("Play", icon = Icons.Rounded.PlayArrow, accent = true, onClick = { actions.play(c.tracks) })
-        Pill("Shuffle", icon = Icons.Rounded.Shuffle, onClick = { actions.shuffle(c.tracks) })
         if (mix != null) Pill("Keep updated", icon = Icons.Rounded.Autorenew, onClick = { actions.followMix(mix) })
         Pill("Download all", icon = Icons.Rounded.Download, onClick = { actions.download(c.tracks) })
         if (actions.canDownloadToNavidrome()) {

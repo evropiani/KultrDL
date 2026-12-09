@@ -199,7 +199,7 @@ tap_last_field() {
 diag_windows() {
   adb shell dumpsys window | grep -E "mCurrentFocus" | head -1 | sed 's/^/      /'
 }
-dialog_open() { adb shell dumpsys window | grep -m1 mCurrentFocus | grep -q -v "MainActivity"; }
+dialog_open() { adb shell dumpsys window | grep -m1 mCurrentFocus | grep -q -v -E "KultrDLActivity|MainActivity"; }
 # The folder dialog's field takes focus when it opens, and Done confirms it.
 add_folder() {
   # Bring the folder buttons up the page, clear of the player and tab bar floating at the bottom.

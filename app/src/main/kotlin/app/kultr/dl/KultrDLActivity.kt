@@ -26,7 +26,7 @@ import app.kultr.dl.ui.rememberAccent
 import app.kultr.dl.ui.theme.KultrTheme
 import app.kultr.dl.ui.theme.isDark
 
-class MainActivity : ComponentActivity() {
+class KultrDLActivity : ComponentActivity() {
     private var openPlayer by mutableIntStateOf(0)
     private var openDownloads by mutableIntStateOf(0)
     private var openHome by mutableIntStateOf(0)

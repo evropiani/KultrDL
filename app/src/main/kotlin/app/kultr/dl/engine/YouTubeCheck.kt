@@ -63,14 +63,16 @@ class YouTubeCheck(
     }
 
     private suspend fun probe(profile: YouTubeProfile): Pair<Boolean, List<String>> {
+        val started = System.currentTimeMillis()
         val response = ytDlp.run(
             listOf("-J", "--no-playlist", "-f", "bestaudio[protocol^=http]/bestaudio") + profile.args + TEST_URL,
             warnings = true,
         )
         val info = mutableListOf<String>()
         info += tail(response.err, 6)
+        val found = System.currentTimeMillis() - started
         val json = parseJson(response.out)
-        val stream = StreamResolver.pickStream(json) ?: return false to info + "no audio format"
+        val stream = StreamResolver.pickStream(json) ?: return false to info + "no audio format (${found} ms)"
         StreamDns.pin(stream.url)
         val url = stream.url.toHttpUrlOrNull()
         val family = url?.queryParameter("ip")?.let { if (':' in it) "IPv6" else "IPv4" } ?: "no ip"
@@ -84,8 +86,11 @@ class YouTubeCheck(
             .headers(stream.headers.toHeaders())
             .header("Range", "bytes=0-65535")
             .build()
+        val asked = System.currentTimeMillis()
         val code = http.newCall(request).execute().use { it.code }
-        info += "$format, link bound to $family, HTTP $code"
+        val ads = stream.availableAt?.let { it - asked / 1000 }?.takeIf { it > 0 }?.let { ", held back ${it} s for ads" }.orEmpty()
+        info += "$format, link bound to $family, HTTP $code$ads"
+        info += "stream found in $found ms, first bytes in ${System.currentTimeMillis() - asked} ms"
         return (code in 200..299) to info
     }
 

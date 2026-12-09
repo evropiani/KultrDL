@@ -46,13 +46,13 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.kultr.dl.core.util.Format
 import app.kultr.dl.ui.LocalActions
 import app.kultr.dl.ui.chromePadding
-import app.kultr.dl.ui.components.AccentWash
 import app.kultr.dl.ui.components.ArtworkFill
 import app.kultr.dl.ui.components.ConfirmDialog
 import app.kultr.dl.ui.components.EmptyState
 import app.kultr.dl.ui.components.Eyebrow
 import app.kultr.dl.ui.components.MenuAction
 import app.kultr.dl.ui.components.Pill
+import app.kultr.dl.ui.components.WideButton
 import app.kultr.dl.ui.components.TextDialog
 import app.kultr.dl.ui.components.trackItems
 import app.kultr.dl.ui.theme.Kultr
@@ -70,7 +70,6 @@ fun PlaylistScreen(id: Long) {
     val name = playlist?.name ?: "Playlist"
 
     Box(Modifier.fillMaxSize()) {
-        AccentWash()
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = chromePadding())) {
             item(key = "head") {
                 Column {
@@ -95,12 +94,14 @@ fun PlaylistScreen(id: Long) {
                         )
                         Spacer(Modifier.height(14.dp))
                     }
+                    Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        WideButton("Play", Icons.Rounded.PlayArrow, enabled = tracks.isNotEmpty(), onClick = { actions.play(tracks) }, modifier = Modifier.weight(1f))
+                        WideButton("Shuffle", Icons.Rounded.Shuffle, enabled = tracks.isNotEmpty(), onClick = { actions.shuffle(tracks) }, modifier = Modifier.weight(1f))
+                    }
                     Row(
-                        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 4.dp),
+                        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 6.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        Pill("Play", icon = Icons.Rounded.PlayArrow, accent = true, enabled = tracks.isNotEmpty(), onClick = { actions.play(tracks) })
-                        Pill("Shuffle", icon = Icons.Rounded.Shuffle, enabled = tracks.isNotEmpty(), onClick = { actions.shuffle(tracks) })
                         Pill("Download all", icon = Icons.Rounded.Download, enabled = tracks.isNotEmpty(), onClick = { actions.download(tracks) })
                         Pill("Rename", icon = Icons.Rounded.Edit, onClick = { renaming = true })
                         Pill("Delete", icon = Icons.Rounded.Delete, onClick = { deleting = true })

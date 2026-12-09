@@ -27,9 +27,11 @@ import app.kultr.dl.data.Settings
 import app.kultr.dl.data.ThemeMode
 
 /**
- * Kultr's palette, as in the Kultr app: almost colourless, with the accent
- * taken at runtime from the artwork of whatever is playing, so every glass
- * surface and border takes on the mood of the music.
+ * The K apps' palette, as in Kultr: cream pages and warm black text in
+ * light mode, warm charcoal in dark, and one orange for whatever you can
+ * tap. Colour is flat everywhere; the artwork is the only colourful thing
+ * on screen. With "Colour from the artwork" on, the accent comes from what
+ * is playing instead.
  */
 @Immutable
 data class KultrColors(
@@ -52,6 +54,9 @@ data class KultrColors(
 ) {
     val accentSoft: Color get() = accent.copy(alpha = 0.18f)
     val accentGlow: Color get() = accent.copy(alpha = 0.35f)
+
+    /** The fill of a button inside a page: sand, with an accent label. */
+    val sand: Color get() = if (dark) ink.copy(alpha = 0.1f) else Color(0xFFEADFCC)
 }
 
 @Immutable
@@ -63,18 +68,20 @@ val LocalRadii = staticCompositionLocalOf { DEFAULT_RADII }
 /** The Reduce motion setting: sliding highlights snap instead of moving. */
 val LocalReduceMotion = staticCompositionLocalOf { false }
 
-val DEFAULT_ACCENT = Color(0xFF7C8CFF)
-
-/** The logo's three colours, used where there is no artwork to take one from. */
-object Brand {
-    val blue = Color(0xFF6FB3D2)
-    val violet = Color(0xFF8E6BD6)
-    val amber = Color(0xFFE0A052)
-}
+/** The K apps' orange. */
+val DEFAULT_ACCENT = Color(0xFFFF7A3D)
 
 private val DEFAULT_RADII = KultrRadii(8.dp, 12.dp, 18.dp, 26.dp, 34.dp)
 
-/** A pale colour from the artwork washes out on the light background; deepen it just enough to read. */
+/**
+ * Material's outline: the rim and knob of a switch that is off, the edge of
+ * a text field. Stronger than the panels' edge, so an off switch is never a
+ * blank pill.
+ */
+private val CONTROL_OUTLINE_DARK = Color(0xFFF3EDE2).copy(alpha = 0.55f)
+private val CONTROL_OUTLINE_LIGHT = Color(0xFF1F1A14).copy(alpha = 0.5f)
+
+/** A pale colour from the artwork washes out on cream; deepen it just enough to read. */
 private fun readableOnLight(color: Color): Color {
     val argb = color.toArgb()
     val readable = ArtworkColor.readableOnLight(argb)
@@ -82,40 +89,43 @@ private fun readableOnLight(color: Color): Color {
 }
 
 fun kultrColors(dark: Boolean, accent: Color): KultrColors {
-    val edgeBase = if (dark) Color.White else Color(0xFF0A0A10)
-    val edgeAlpha = 0.14f * if (dark) 0.8f else 0.6f
-    val onAccent = if (accent.luminance() > 0.45f) Color(0xFF0A0A10) else Color.White
+    val ink = if (dark) Color(0xFFF3EDE2) else Color(0xFF1F1A14)
+    // Kultr's borders: the ink, at 45 % of full strength.
+    val edgeAlpha = 0.45f * if (dark) 0.5f else 0.35f
+    // Whichever of white and ink reads better on the accent.
+    val onAccent = if (accent.luminance() > 0.2f) Color(0xFF1F1A14) else Color.White
     return if (dark) {
         KultrColors(
             dark = true,
             accent = accent,
             onAccent = onAccent,
-            background = Color(0xFF08080C),
-            elevated = Color(0xFF101018),
-            ink = Color.White.copy(alpha = 0.96f),
-            ink2 = Color.White.copy(alpha = 0.66f),
-            ink3 = Color.White.copy(alpha = 0.42f),
-            ink4 = Color.White.copy(alpha = 0.22f),
-            glass = Color.White.copy(alpha = 0.07f),
-            glassStrong = Color.White.copy(alpha = 0.12f),
-            edge = edgeBase.copy(alpha = edgeAlpha),
-            line = Color.White.copy(alpha = 0.09f),
+            background = Color(0xFF1C1A17),
+            elevated = Color(0xFF26231F),
+            ink = ink,
+            ink2 = ink.copy(alpha = 0.7f),
+            ink3 = ink.copy(alpha = 0.5f),
+            ink4 = ink.copy(alpha = 0.26f),
+            glass = ink.copy(alpha = 0.07f),
+            glassStrong = ink.copy(alpha = 0.12f),
+            edge = ink.copy(alpha = edgeAlpha),
+            line = ink.copy(alpha = 0.1f),
         )
     } else {
+        val paper = Color(0xFFFFFCF6)
         KultrColors(
             dark = false,
             accent = accent,
             onAccent = onAccent,
-            background = Color(0xFFECEEF4),
-            elevated = Color(0xFFF7F8FC),
-            ink = Color(0xFF0A0A10).copy(alpha = 0.94f),
-            ink2 = Color(0xFF0A0A10).copy(alpha = 0.62f),
-            ink3 = Color(0xFF0A0A10).copy(alpha = 0.42f),
-            ink4 = Color(0xFF0A0A10).copy(alpha = 0.2f),
-            glass = Color.White.copy(alpha = 0.55f),
-            glassStrong = Color.White.copy(alpha = 0.72f),
-            edge = edgeBase.copy(alpha = edgeAlpha),
-            line = Color(0xFF0A0A10).copy(alpha = 0.08f),
+            background = Color(0xFFF6F0E5),
+            elevated = paper,
+            ink = ink,
+            ink2 = Color(0xFF5A5046),
+            ink3 = Color(0xFF6E6255),
+            ink4 = Color(0xFFA89C8D),
+            glass = paper.copy(alpha = 0.8f),
+            glassStrong = paper,
+            edge = ink.copy(alpha = edgeAlpha),
+            line = ink.copy(alpha = 0.12f),
         )
     }
 }
@@ -170,11 +180,11 @@ fun KultrTheme(settings: Settings, accent: Color, content: @Composable () -> Uni
             surfaceVariant = colors.glassStrong,
             onSurfaceVariant = colors.ink2,
             surfaceContainer = colors.elevated,
-            surfaceContainerHigh = Color(0xFF16161F),
-            surfaceContainerHighest = Color(0xFF1C1C26),
-            surfaceContainerLow = Color(0xFF0C0C12),
+            surfaceContainerHigh = Color(0xFF2E2A25),
+            surfaceContainerHighest = Color(0xFF35302A),
+            surfaceContainerLow = Color(0xFF201E1A),
             surfaceContainerLowest = colors.background,
-            outline = colors.edge,
+            outline = CONTROL_OUTLINE_DARK,
             outlineVariant = colors.line,
             error = colors.danger,
         )
@@ -193,14 +203,14 @@ fun KultrTheme(settings: Settings, accent: Color, content: @Composable () -> Uni
             onBackground = colors.ink,
             surface = colors.background,
             onSurface = colors.ink,
-            surfaceVariant = Color.White,
+            surfaceVariant = colors.elevated,
             onSurfaceVariant = colors.ink2,
             surfaceContainer = colors.elevated,
-            surfaceContainerHigh = Color.White,
-            surfaceContainerHighest = Color.White,
+            surfaceContainerHigh = colors.elevated,
+            surfaceContainerHighest = colors.elevated,
             surfaceContainerLow = colors.elevated,
-            surfaceContainerLowest = Color.White,
-            outline = colors.edge,
+            surfaceContainerLowest = colors.elevated,
+            outline = CONTROL_OUTLINE_LIGHT,
             outlineVariant = colors.line,
             error = colors.danger,
         )

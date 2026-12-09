@@ -1,8 +1,9 @@
 <resources>
-    <style name="Theme.KultrDL" parent="android:Theme.Material.NoActionBar">
+    <!-- Before the app draws: Kultr's cream by day (values-night has the charcoal). -->
+    <style name="Theme.KultrDL" parent="android:Theme.Material.Light.NoActionBar">
         <item name="android:windowBackground">@color/kultr_background</item>
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>
-        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightStatusBar">true</item>
     </style>
 </resources>

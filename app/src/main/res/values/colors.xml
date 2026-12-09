@@ -1,5 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="ic_launcher_background">#FF232323</color>
-    <color name="kultr_background">#08080C</color>
+    <!-- The app icons' backgrounds: Cream (the default), Ember, Night and Classic. -->
+    <color name="ic_launcher_background">#FFF6F0E5</color>
+    <color name="ic_launcher_background_ember">#FFE8590C</color>
+    <color name="ic_launcher_background_night">#FF141414</color>
+    <color name="ic_launcher_background_classic">#FF232323</color>
+    <!-- The window behind the app before it draws: Kultr's cream, and its warm charcoal at night. -->
+    <color name="kultr_background">#F6F0E5</color>
 </resources>

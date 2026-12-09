@@ -28,8 +28,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
@@ -60,7 +58,7 @@ fun GlassPanel(
     ) { content() }
 }
 
-/** Rounded pill button, optionally filled with the accent. */
+/** A capsule button: the accent for the one action that leads, sand with an accent label otherwise. */
 @Composable
 fun Pill(
     text: String,
@@ -73,16 +71,12 @@ fun Pill(
 ) {
     val colors = Kultr.colors
     val shape = RoundedCornerShape(50)
-    val background = when {
-        accent -> colors.accent
-        else -> colors.glass
-    }
-    val content = if (accent) colors.onAccent else colors.ink
+    val background = if (accent) colors.accent else colors.sand
+    val content = if (accent) colors.onAccent else colors.accent
     Row(
         modifier
             .clip(shape)
             .background(background.copy(alpha = if (enabled) background.alpha else background.alpha * 0.5f))
-            .border(BorderStroke(1.dp, if (accent) Color.Transparent else colors.edge), shape)
             .clickable(enabled = enabled, onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -102,7 +96,28 @@ fun Pill(
     }
 }
 
-/** A small chip used for years, genres, formats. */
+/** A wide button: sand with an accent label, like Kultr's Play and Shuffle; filled with the accent when it leads. */
+@Composable
+fun WideButton(text: String, icon: ImageVector, onClick: () -> Unit, modifier: Modifier = Modifier, accent: Boolean = false, enabled: Boolean = true) {
+    val colors = Kultr.colors
+    val content = if (accent) colors.onAccent else colors.accent
+    Row(
+        modifier
+            .height(46.dp)
+            .clip(RoundedCornerShape(Kultr.radii.md))
+            .background(if (accent) colors.accent else colors.sand)
+            .clickable(enabled = enabled, onClick = onClick)
+            .padding(horizontal = 14.dp),
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(icon, contentDescription = null, tint = content.copy(alpha = if (enabled) 1f else 0.5f), modifier = Modifier.size(20.dp))
+        Spacer(Modifier.width(8.dp))
+        Text(text, color = content.copy(alpha = if (enabled) 1f else 0.5f), style = MaterialTheme.typography.labelLarge, maxLines = 1)
+    }
+}
+
+/** A small chip for years, genres, formats: sand, no border. */
 @Composable
 fun Tag(text: String, modifier: Modifier = Modifier, onClick: (() -> Unit)? = null) {
     val colors = Kultr.colors
@@ -110,8 +125,7 @@ fun Tag(text: String, modifier: Modifier = Modifier, onClick: (() -> Unit)? = nu
     Box(
         modifier
             .clip(shape)
-            .background(colors.glass)
-            .border(BorderStroke(1.dp, colors.edge), shape)
+            .background(colors.sand)
             .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
             .padding(horizontal = 10.dp, vertical = 3.dp),
     ) {
@@ -219,34 +233,10 @@ fun Rule(modifier: Modifier = Modifier) {
     Box(modifier.fillMaxWidth().height(1.dp).background(Kultr.colors.line))
 }
 
-/** A soft wash of the accent behind a header, fading into the background. */
-@Composable
-fun AccentWash(modifier: Modifier = Modifier, height: Dp = 320.dp) {
-    val colors = Kultr.colors
-    Box(
-        modifier
-            .fillMaxWidth()
-            .height(height)
-            .background(Brush.verticalGradient(listOf(colors.accent.copy(alpha = 0.28f), Color.Transparent))),
-    )
-}
-
-/** The drifting colour field behind screens that have no artwork of their own. */
+/** The page colour, behind screens that have no artwork of their own. */
 @Composable
 fun ArtworkBackdropPlain(modifier: Modifier = Modifier) {
-    val colors = Kultr.colors
-    Box(
-        modifier
-            .fillMaxSize()
-            .background(colors.background)
-            .background(
-                Brush.radialGradient(
-                    listOf(colors.accent.copy(alpha = if (colors.dark) 0.22f else 0.16f), Color.Transparent),
-                    center = androidx.compose.ui.geometry.Offset(0f, 0f),
-                    radius = 1400f,
-                ),
-            ),
-    )
+    Box(modifier.fillMaxSize().background(Kultr.colors.background))
 }
 
 @Composable

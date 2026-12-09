@@ -19,7 +19,7 @@ import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import app.kultr.dl.KultrDLApp
-import app.kultr.dl.MainActivity
+import app.kultr.dl.KultrDLActivity
 import app.kultr.dl.R
 import app.kultr.dl.core.Catalog
 import app.kultr.dl.core.discover.ArtistIdCache
@@ -460,7 +460,7 @@ class Recommender(
         val open = PendingIntent.getActivity(
             context,
             3,
-            Intent(context, MainActivity::class.java).putExtra(MainActivity.EXTRA_OPEN_HOME, true).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
+            Intent(context, KultrDLActivity::class.java).putExtra(KultrDLActivity.EXTRA_OPEN_HOME, true).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
         val title = if (items.size == 1) "New from ${items[0].artist}" else "${items.size} new releases from artists you play"

@@ -4,11 +4,12 @@
 
 Search, play, save, favourite and download music on Android — from YouTube
 Music, YouTube, SoundCloud and Bandcamp, and by link or search from Spotify,
-Apple Music, Deezer, Tidal, Qobuz and Amazon Music. It has the look of
-[Kultr for Android](https://github.com/evropiani/Kultr_Android): liquid glass
-tab bar and mini player floating over the page, the round search button that
-grows into the search field, and an interface tinted by the artwork of what is
-playing.
+Apple Music, Deezer, Tidal, Qobuz and Amazon Music. It has the look of the
+other K apps, like [Kultr for Android](https://github.com/evropiani/Kultr_Android):
+cream pages by day and warm charcoal at night with one orange accent, a liquid
+glass tab bar and mini player floating over the page, and the round search
+button that grows into the search field. Four app icons to choose from: Cream,
+Ember, Night and Classic.
 
 ## Features
 

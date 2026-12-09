@@ -22,7 +22,7 @@ import androidx.media3.extractor.DefaultExtractorsFactory
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 import app.kultr.dl.KultrDLApp
-import app.kultr.dl.MainActivity
+import app.kultr.dl.KultrDLActivity
 import app.kultr.dl.core.discover.Keys
 import app.kultr.dl.data.db.PlayEntity
 import app.kultr.dl.data.describe
@@ -89,7 +89,7 @@ class PlaybackService : MediaSessionService() {
         val open = PendingIntent.getActivity(
             this,
             0,
-            Intent(this, MainActivity::class.java).putExtra(MainActivity.EXTRA_OPEN_PLAYER, true).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
+            Intent(this, KultrDLActivity::class.java).putExtra(KultrDLActivity.EXTRA_OPEN_PLAYER, true).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
         session = MediaSession.Builder(this, player)
@@ -117,7 +117,8 @@ class PlaybackService : MediaSessionService() {
         // Anything thrown here reaches the player as a load error, never as a crash:
         // an Error escaping the loader thread would take the whole app down.
         val resolved = try {
-            runBlocking { resolver.resolve(trackId) }
+            // Checked before the player gets it, so a stream YouTube refuses moves to another client at once.
+            runBlocking { resolver.prepare(trackId) }
         } catch (e: IOException) {
             Log.w(TAG, "Couldn't resolve $trackId", e)
             throw e
