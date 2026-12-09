@@ -3,6 +3,14 @@ package app.kultr.dl.engine
 import kotlinx.serialization.Serializable
 
 /**
+ * yt-dlp's options for one player client. [files]: the client gives plain
+ * files, so the HLS and DASH manifests (only needed for live streams)
+ * aren't fetched at all.
+ */
+private fun client(name: String, files: Boolean = false): List<String> =
+    listOf("--extractor-args", "youtube:player_client=$name" + if (files) ";skip=hls,dash" else "")
+
+/**
  * Ways of asking YouTube for a stream: the player clients yt-dlp knows,
  * in the order KultrDL tries them, as yt-dlp lists them (2026.12). YouTube
  * refuses some clients on some networks (HTTP 403 on the stream itself),
@@ -36,14 +44,6 @@ enum class YouTubeProfile(val label: String, val args: List<String>) {
     fun order(): List<YouTubeProfile> = listOf(this) + entries.filter { it != this }
 
     companion object {
-        /**
-         * yt-dlp's options for one player client. [files]: the client gives
-         * plain files, so the HLS and DASH manifests (only needed for live
-         * streams) aren't fetched at all.
-         */
-        private fun client(name: String, files: Boolean = false): List<String> =
-            listOf("--extractor-args", "youtube:player_client=$name" + if (files) ";skip=hls,dash" else "")
-
         fun isYouTube(url: String): Boolean {
             val host = runCatching { java.net.URI(url).host.orEmpty().lowercase() }.getOrDefault("")
             return host.endsWith("youtube.com") || host == "youtu.be" || host.endsWith("youtube-nocookie.com")
