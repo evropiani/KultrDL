@@ -379,6 +379,27 @@ if [ -n "$played_from" ]; then
 fi
 screenshot 9-end
 
+echo "== What's new after an update"
+# Cleared and installed again over itself, the app looks updated from a version that didn't keep
+# track yet (1.5.0 and older): What's new must show once, and not again on the next start.
+adb shell pm clear "$PKG" >/dev/null
+adb install -r "$APK" >/dev/null
+adb shell pm grant "$PKG" android.permission.POST_NOTIFICATIONS || true
+adb shell am start -W -n "$PKG/.MainActivity" >/dev/null
+if wait_screen "What.s new in KultrDL" 30; then
+  screenshot whats-new
+  echo "Shown after the update"
+  tap_text "Continue" || failures+=("What's new has no Continue button")
+  sleep 2
+  adb shell am force-stop "$PKG"
+  adb shell am start -W -n "$PKG/.MainActivity" >/dev/null
+  if ! wait_screen "Got a link|Paste link|Find something to play|Jump back in" 30; then warnings+=("Home didn't show after What's new"); fi
+  if screen_text | grep -q "What.s new in KultrDL"; then failures+=("What's new came back on the next start"); else echo "Not shown again"; fi
+  screenshot after-whats-new
+else
+  failures+=("What's new didn't show after an update")
+fi
+
 if crashed; then failures+=("the app crashed"); fi
 if log_has "confirm you.re not a bot|Sign in to confirm"; then
   warnings+=("YouTube asked this CI machine to sign in")

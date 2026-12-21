@@ -75,6 +75,26 @@ class AnnouncementTest {
     }
 
     @Test
+    fun readsEvropianiFirstAndKultrWhenThatFails() {
+        val evropiani = "https://evropiani.com/announcements.json"
+        val kultr = "https://kultr.cc/announcements.json"
+        assertEquals(listOf(evropiani, kultr), Announcement.ADDRESSES)
+
+        fun ids(answers: Map<String, String?>): Pair<List<String>?, List<String>> {
+            val asked = mutableListOf<String>()
+            val all = Announcement.load { address -> asked += address; answers[address] }
+            return all?.map { it.id } to asked
+        }
+        val good = "{ \"announcements\": [ { \"id\": \"a\", \"title\": \"A\" } ] }"
+        val empty = "{ \"announcements\": [] }"
+        assertEquals(listOf("a") to listOf(evropiani), ids(mapOf(evropiani to good, kultr to empty)))
+        assertEquals(emptyList<String>() to listOf(evropiani), ids(mapOf(evropiani to empty, kultr to good)), "an empty file is an answer")
+        assertEquals(listOf("a") to listOf(evropiani, kultr), ids(mapOf(evropiani to null, kultr to good)), "can't be reached")
+        assertEquals(listOf("a") to listOf(evropiani, kultr), ids(mapOf(evropiani to "<html>Not found</html>", kultr to good)), "not JSON")
+        assertEquals(null to listOf(evropiani, kultr), ids(emptyMap()), "offline")
+    }
+
+    @Test
     fun leavesOutClosedOnes() {
         val all = listOf(Announcement(id = "a", title = "A"), Announcement(id = "b", title = "B"), Announcement(id = "c", title = "C", apps = listOf("KTube")))
         assertEquals(listOf("b"), Announcement.waiting(all, setOf("a"), "Kultr", "android", "2.3.0").map { it.id })

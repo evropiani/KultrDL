@@ -8,7 +8,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 
 /**
- * One announcement from kultr.cc/announcements.json: news for the people
+ * One announcement from evropiani.com/announcements.json: news for the people
  * using the K apps (a new app, an update worth getting) that reaches apps
  * already installed, without an update. The format is described in
  * ANNOUNCEMENTS.md in the Kultr_Website repository; every K app reads it
@@ -42,7 +42,12 @@ data class Announcement(
     }
 
     companion object {
-        const val ADDRESS = "https://kultr.cc/announcements.json"
+        /**
+         * Where the file is read, in order: evropiani.com, and kultr.cc when
+         * that can't answer. Both hold the same file with the same ids, so
+         * nothing shows twice.
+         */
+        val ADDRESSES = listOf("https://evropiani.com/announcements.json", "https://kultr.cc/announcements.json")
 
         private val SCHEME = Regex("^[a-zA-Z][a-zA-Z0-9+.-]*:")
 
@@ -101,6 +106,16 @@ data class Announcement(
                 )
             }
         }
+
+        /**
+         * The announcements from the first of [addresses] that answers with a
+         * usable file. [get] gives a file's text, or null when the address
+         * can't be reached or answers with an error; that one, and one that
+         * sends something that isn't JSON, is passed over for the next. Null
+         * when none works.
+         */
+        fun load(addresses: List<String> = ADDRESSES, get: (String) -> String?): List<Announcement>? =
+            addresses.firstNotNullOfOrNull { address -> get(address)?.let { parse(it) } }
 
         /** The ones [app] on [platform] at [version] should show, in order, leaving out [closed]. */
         fun waiting(all: List<Announcement>, closed: Set<String>, app: String, platform: String, version: String) =

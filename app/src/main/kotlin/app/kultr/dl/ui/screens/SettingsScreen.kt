@@ -463,6 +463,7 @@ private fun BackupSettings(s: Settings) {
 @Composable
 private fun AboutSection() {
     val actions = LocalActions.current
+    var whatsNew by rememberSaveable { mutableStateOf(false) }
     Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
         Image(painterResource(R.drawable.kultrdl_logo), contentDescription = null, modifier = Modifier.size(56.dp).clip(RoundedCornerShape(14.dp)))
         Spacer(Modifier.width(14.dp))
@@ -481,6 +482,7 @@ private fun AboutSection() {
         modifier = Modifier.padding(horizontal = 16.dp),
     )
     Row(Modifier.padding(horizontal = 8.dp, vertical = 4.dp)) {
+        TextButton(onClick = { whatsNew = true }) { Text("What's new") }
         TextButton(onClick = { actions.openInBrowser("https://github.com/evropiani/KultrDL") }) { Text("Source code") }
         TextButton(onClick = { actions.openInBrowser("https://github.com/evropiani/KultrDL/releases/latest") }) { Text("Latest release") }
     }
@@ -490,4 +492,5 @@ private fun AboutSection() {
         color = Kultr.colors.ink3,
         modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
     )
+    if (whatsNew) WhatsNewDialog(actions.graph.updateLog.all.take(1), onDone = { whatsNew = false })
 }

@@ -92,6 +92,7 @@ import app.kultr.dl.ui.screens.NavidromeScreen
 import app.kultr.dl.ui.screens.ServerEditorScreen
 import app.kultr.dl.ui.screens.ServersScreen
 import app.kultr.dl.ui.screens.SettingsScreen
+import app.kultr.dl.ui.screens.WhatsNewDialog
 import app.kultr.dl.ui.theme.DEFAULT_ACCENT
 import app.kultr.dl.ui.theme.Kultr
 import coil3.SingletonImageLoader
@@ -341,5 +342,11 @@ fun KultrDLUi(requests: UiRequests) {
         dialogs.downloadAs?.let { tracks -> DownloadAsDialog(tracks, onDismiss = { dialogs.downloadAs = null }) }
         dialogs.sendTo?.let { tracks -> SendToServerDialog(tracks, onDismiss = { dialogs.sendTo = null }) }
         dialogs.block?.let { track -> BlockArtistDialog(track, onDismiss = { dialogs.block = null }) }
+        // What's new: every version since the one last opened, once.
+        val unseen = rememberSaveable { graph.updateLog.unseen().map { it.version } }
+        var whatsNewDone by rememberSaveable { mutableStateOf(false) }
+        if (!whatsNewDone && unseen.isNotEmpty()) {
+            WhatsNewDialog(graph.updateLog.all.filter { it.version in unseen }, onDone = { whatsNewDone = true })
+        }
     }
 }

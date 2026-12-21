@@ -5,6 +5,34 @@ plugins {
     alias(libs.plugins.ksp)
 }
 
+/**
+ * The release notes in .github/release-notes, copied into the app's assets,
+ * so What's new reads the same notes as the release page.
+ */
+abstract class BundleReleaseNotes : DefaultTask() {
+    @get:InputDirectory
+    abstract val notes: DirectoryProperty
+
+    @get:OutputDirectory
+    abstract val output: DirectoryProperty
+
+    @TaskAction
+    fun copy() {
+        val target = output.get().asFile.resolve("release-notes")
+        target.deleteRecursively()
+        target.mkdirs()
+        notes.get().asFile.listFiles { file -> file.name.endsWith(".md") }?.forEach { it.copyTo(target.resolve(it.name)) }
+    }
+}
+
+val bundleReleaseNotes = tasks.register<BundleReleaseNotes>("bundleReleaseNotes") {
+    notes.set(rootProject.layout.projectDirectory.dir(".github/release-notes"))
+}
+
+androidComponents {
+    onVariants { variant -> variant.sources.assets?.addGeneratedSourceDirectory(bundleReleaseNotes, BundleReleaseNotes::output) }
+}
+
 // Release signing: only with the private key from the environment
 // (KULTRDL_KEYSTORE_FILE, set by the release workflow from repository
 // secrets). Without it a release build is left unsigned. No signing key is
@@ -19,8 +47,8 @@ android {
         applicationId = "app.kultr.dl"
         minSdk = 26
         targetSdk = 36
-        versionCode = 11
-        versionName = "1.5.0"
+        versionCode = 12
+        versionName = "1.6.0"
     }
 
     signingConfigs {

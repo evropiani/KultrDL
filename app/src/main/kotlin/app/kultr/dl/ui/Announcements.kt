@@ -65,12 +65,13 @@ import java.net.HttpURLConnection
 import java.net.URL
 
 /**
- * Reads kultr.cc/announcements.json when the app opens and whenever it comes
- * back, at most every ten minutes, and puts the first announcement for this
- * app that hasn't been closed on screen. Closing it, or following its link,
- * keeps its id on the phone so it never shows again; the next one follows.
- * Offline, or with a broken file, nothing happens. Debug builds (the CI
- * emulator screenshots) don't ask.
+ * Reads the announcements (evropiani.com/announcements.json, or kultr.cc's
+ * copy when that can't answer) when the app opens and whenever it comes back,
+ * at most every ten minutes, and puts the first one for this app that hasn't
+ * been closed on screen. Closing it, or following its link, keeps its id on
+ * the phone so it never shows again; the next one follows. Offline, or with a
+ * broken file, nothing happens. Debug builds (the CI emulator screenshots)
+ * don't ask.
  */
 class AnnouncementCenter(context: Context, private val app: String) {
     private val context = context.applicationContext
@@ -98,7 +99,7 @@ class AnnouncementCenter(context: Context, private val app: String) {
         if (checkedAt != 0L && System.currentTimeMillis() - checkedAt < 10 * 60_000L) return
         checking = true
         try {
-            val all = withContext(Dispatchers.IO) { download() }?.let { Announcement.parse(it) } ?: return
+            val all = withContext(Dispatchers.IO) { Announcement.load(get = ::download) } ?: return
             checkedAt = System.currentTimeMillis()
             waiting = Announcement.waiting(all, closed, app, "android", version)
             // The one on screen stays (with any new wording) while it is still in the file.
@@ -109,8 +110,9 @@ class AnnouncementCenter(context: Context, private val app: String) {
         }
     }
 
-    private fun download(): String? = runCatching {
-        val connection = URL(Announcement.ADDRESS).openConnection() as HttpURLConnection
+    /** The file at [address], or null when it can't be reached or answers with an error. */
+    private fun download(address: String): String? = runCatching {
+        val connection = URL(address).openConnection() as HttpURLConnection
         try {
             connection.connectTimeout = 15_000
             connection.readTimeout = 15_000

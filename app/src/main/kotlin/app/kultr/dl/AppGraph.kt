@@ -8,6 +8,7 @@ import app.kultr.dl.data.Messages
 import app.kultr.dl.data.NavidromeRepository
 import app.kultr.dl.data.ServerRepository
 import app.kultr.dl.data.TasteStore
+import app.kultr.dl.data.UpdateLog
 import app.kultr.dl.data.SettingsRepository
 import app.kultr.dl.data.db.KultrDLDatabase
 import app.kultr.dl.engine.BandcampWeb
@@ -55,6 +56,7 @@ class AppGraph(val app: Application) {
     val taste = TasteStore(app)
     val navidrome = NavidromeRepository(app)
     val messages = Messages()
+    val updateLog = UpdateLog(app)
     private val db = KultrDLDatabase.open(app)
     val library = Library(db, scope)
     val ytDlp = YtDlp(app, scope)
