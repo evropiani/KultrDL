@@ -7,7 +7,7 @@ cd "$(dirname "$0")/../.."
 mkdir -p shots
 APP=app.kultr.dl.debug
 ACTIVITY=$APP/app.kultr.dl.KultrDLActivity
-ARTISTS="Kevin MacLeod|Scott Buckley|Josh Woodward|Chris Zabriskie|Broke For Free|Kai Engel"
+ARTISTS="Kevin MacLeod|Scott Buckley|Josh Woodward|Chris Zabriskie"
 
 step() {
   adb shell "run-as $APP rm -f files/kultrdl-shot-done"
@@ -23,6 +23,19 @@ step() {
 shot() {
   sleep "${2:-3}"
   adb exec-out screencap -p > "shots/$1.png"
+}
+# The search opens with the keyboard up; Back closes only the keyboard.
+hide_keyboard() {
+  if adb shell dumpsys input_method | grep -q "mInputShown=true"; then
+    adb shell input keyevent 4
+    sleep 1
+  fi
+}
+home() { adb shell am start -n "$ACTIVITY" --ez kultrdl.open_home true > /dev/null; }
+search() {
+  adb shell am start -n "$ACTIVITY" --es kultrdl.screenshot_search "'$1'" > /dev/null
+  sleep 15
+  hide_keyboard
 }
 # Tap the first node whose content-desc or text is exactly $1.
 tap() {
@@ -53,18 +66,19 @@ for _ in $(seq 1 120); do
   sleep 2
 done
 step only "$ARTISTS"
-shot home 4
 
-adb shell am start -n "$ACTIVITY" --es kultrdl.screenshot_search "'Scott Buckley'" > /dev/null
-shot search 15
-adb shell am start -n "$ACTIVITY" --es kultrdl.screenshot_search "'Kevin MacLeod'" > /dev/null
-shot search-2 15
+search "Scott Buckley"
+shot search 2
 
 step play "Scott Buckley"
 sleep 15
+home
+shot home 4
 adb shell am start -n "$ACTIVITY" --ez kultrdl.open_player true > /dev/null
 shot player 6
 adb shell input keyevent 4
+sleep 2
+home
 sleep 2
 tap Library && shot library 4
 tap Downloads && shot downloads 4
@@ -72,9 +86,10 @@ tap Settings && shot settings 4
 
 adb shell cmd uimode night yes
 sleep 3
-tap Home && shot dark-home 4
-adb shell am start -n "$ACTIVITY" --es kultrdl.screenshot_search "'Scott Buckley'" > /dev/null
-shot dark-search 15
+home
+shot dark-home 4
+search "Scott Buckley"
+shot dark-search 2
 adb shell am start -n "$ACTIVITY" --ez kultrdl.open_player true > /dev/null
 shot dark-player 6
 

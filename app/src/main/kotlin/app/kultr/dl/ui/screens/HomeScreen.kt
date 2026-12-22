@@ -42,6 +42,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.kultr.dl.R
+import app.kultr.dl.core.ScreenshotContent
 import app.kultr.dl.core.links.Links
 import app.kultr.dl.core.model.Source
 import app.kultr.dl.core.model.Track
@@ -80,7 +81,8 @@ fun HomeScreen() {
     val allCharts by produceState<List<Track>>(emptyList()) {
         value = runCatching { graph.catalog.apple.topSongs(25) }.getOrElse { runCatching { graph.catalog.deezer.chart() }.getOrDefault(emptyList()) }
     }
-    val charts = remember(allCharts, blocks) { blocks.tracks(allCharts) }
+    val screenshotArtists by ScreenshotContent.artistsFlow.collectAsStateWithLifecycle()
+    val charts = remember(allCharts, blocks, screenshotArtists) { ScreenshotContent.filter(blocks.tracks(allCharts)) }
 
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = chromePadding())) {
         item(key = "head") {
