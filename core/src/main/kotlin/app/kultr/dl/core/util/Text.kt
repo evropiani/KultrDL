@@ -109,8 +109,8 @@ object Text {
 
     /** Unescape the few HTML entities that turn up in meta tags. */
     fun unescapeHtml(text: String): String = text
-        .replace(Regex("&#(\\d+);")) { it.groupValues[1].toIntOrNull()?.let { c -> String(Character.toChars(c)) } ?: it.value }
-        .replace(Regex("&#x([0-9a-fA-F]+);")) { it.groupValues[1].toIntOrNull(16)?.let { c -> String(Character.toChars(c)) } ?: it.value }
+        .replace(Regex("&#(\\d+);")) { character(it.groupValues[1].toIntOrNull()) ?: it.value }
+        .replace(Regex("&#[xX]([0-9a-fA-F]+);")) { character(it.groupValues[1].toIntOrNull(16)) ?: it.value }
         .replace("&quot;", "\"")
         .replace("&apos;", "'")
         .replace("&#39;", "'")
@@ -119,9 +119,25 @@ object Text {
         .replace("&nbsp;", " ")
         .replace("&amp;", "&")
 
-    /** A name safe for a file on any file system. */
-    fun fileName(text: String, max: Int = 120): String {
+    /** The character with this number, or null for a number no character has. */
+    private fun character(code: Int?): String? = code?.takeIf(Character::isValidCodePoint)?.let { String(Character.toChars(it)) }
+
+    /**
+     * A name safe for a file on any file system. File systems count a name
+     * in bytes (255 at most) and most letters outside Latin take two to four,
+     * so [maxBytes] leaves room for an extension and a temporary suffix.
+     */
+    fun fileName(text: String, max: Int = 120, maxBytes: Int = 200): String {
         val cleaned = text.replace(Regex("[\\\\/:*?\"<>|\\p{Cntrl}]"), "_").replace(Regex("\\s+"), " ").trim().trim('.')
-        return cleaned.take(max).ifEmpty { "track" }
+        var end = 0
+        var bytes = 0
+        while (end < cleaned.length) {
+            val c = cleaned.codePointAt(end)
+            val size = Character.charCount(c)
+            bytes += if (c < 0x80) 1 else if (c < 0x800) 2 else if (c < 0x10000) 3 else 4
+            if (bytes > maxBytes || end + size > max) break
+            end += size
+        }
+        return cleaned.substring(0, end).trimEnd(' ', '.').ifEmpty { "track" }
     }
 }

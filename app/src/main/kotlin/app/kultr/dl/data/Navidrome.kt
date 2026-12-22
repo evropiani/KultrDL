@@ -47,7 +47,8 @@ data class NavidromeConfig(
 
     val hasAdmin: Boolean get() = adminUsername.isNotBlank() && adminPassword.isNotBlank()
 
-    fun withoutSecrets() = copy(password = "", adminPassword = "")
+    /** For a backup: the address and what it's used for, never how to sign in, the usernames included. */
+    fun withoutLogin() = NavidromeConfig(url = url, useHistory = useHistory, destination = destination, rescan = rescan)
 }
 
 class NavidromeRepository(context: Context) {

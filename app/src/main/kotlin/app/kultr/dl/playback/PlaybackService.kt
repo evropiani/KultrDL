@@ -174,10 +174,15 @@ class PlaybackService : MediaSessionService() {
         /** When the player last moved on to the next song by itself, while it is still loading. */
         private var movedOnAt = 0L
 
+        /** Songs in a row that couldn't play. */
+        private var failures = 0
+
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
             val graph = KultrDLApp.graph
             endListen(reason)
             movedOnAt = 0
+            // Something new to play, picked by the user.
+            if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED) failures = 0
             if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO && mediaItem != null) {
                 if (player.playbackState == Player.STATE_READY) Log.i(TAG, "Moved on to ${mediaItem.mediaId} without a pause")
                 else movedOnAt = System.currentTimeMillis()
@@ -239,8 +244,22 @@ class PlaybackService : MediaSessionService() {
             }
             val title = item.mediaMetadata.title ?: "this track"
             val reason = error.cause?.let(::describe) ?: error.errorCodeName
+            failures++
+            // Offline, or YouTube down: with Repeat all there is always a next song, and it would go round forever.
+            if (failures >= MAX_FAILURES) {
+                Log.i(TAG, "Stopped after $failures songs in a row that couldn't play")
+                graph.messages.error("Stopped: $failures songs in a row couldn't play. $title: $reason")
+                failures = 0
+                retried.clear()
+                player.pause()
+                return
+            }
             graph.messages.error("Couldn't play $title: $reason")
-            if (player.hasNextMediaItem()) {
+            if (!player.hasNextMediaItem()) {
+                // The next press of Play then tries it again.
+                retried.remove(id)
+                player.pause()
+            } else {
                 player.seekToNextMediaItem()
                 player.prepare()
                 player.play()
@@ -270,6 +289,7 @@ class PlaybackService : MediaSessionService() {
                 }
             }
             if (isPlaying) {
+                failures = 0
                 player.currentMediaItem?.let { item ->
                     retried.remove(item.mediaId)
                     KultrDLApp.graph.resolver.onPlaying(item.mediaId)
@@ -409,6 +429,7 @@ class PlaybackService : MediaSessionService() {
 
     companion object {
         private const val TAG = "KultrDL"
+        private const val MAX_FAILURES = 4
     }
 
     override fun onDestroy() {

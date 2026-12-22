@@ -40,7 +40,8 @@ data class SavedServer(
     val address: String
         get() = (if (username.isNotEmpty()) "$username@" else "") + host + (if (port != protocol.defaultPort) ":$port" else "")
 
-    fun withoutSecrets() = copy(password = "", privateKey = "", passphrase = "")
+    /** For a backup: the address and its folders, never how to sign in, the username included. */
+    fun withoutLogin() = copy(username = "", password = "", privateKey = "", passphrase = "", keyName = null)
 }
 
 /** A folder on a saved server that a download is sent to. */
@@ -74,10 +75,10 @@ class ServerRepository(context: Context) {
     /** The first key an SFTP server showed, trusted from then on. */
     fun setPin(id: String, pin: String) = write { list -> list.map { if (it.id == id && it.pin == null) it.copy(pin = pin) else it } }
 
-    /** Servers from a backup that aren't here yet; they come without passwords. */
+    /** Servers from a backup that aren't here yet; they come without a password (older backups still say the username). */
     fun restore(servers: List<SavedServer>): Int {
         val known = state.value.map { it.id }.toSet()
-        val added = servers.filterNot { it.id in known }.map { it.withoutSecrets() }
+        val added = servers.filterNot { it.id in known }.map { it.copy(password = "", privateKey = "", passphrase = "") }
         if (added.isNotEmpty()) write { it + added }
         return added.size
     }

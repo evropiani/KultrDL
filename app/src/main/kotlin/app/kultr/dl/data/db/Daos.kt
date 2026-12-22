@@ -200,6 +200,9 @@ interface SearchDao {
     @Query("SELECT `query` FROM searches ORDER BY at DESC LIMIT :limit")
     fun recent(limit: Int): Flow<List<String>>
 
+    @Query("SELECT * FROM searches ORDER BY at DESC LIMIT 1")
+    suspend fun last(): SearchEntity?
+
     @Upsert
     suspend fun upsert(search: SearchEntity)
 

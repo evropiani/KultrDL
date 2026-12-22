@@ -13,6 +13,7 @@ import coil3.PlatformContext
 import coil3.SingletonImageLoader
 import coil3.network.okhttp.OkHttpNetworkFetcherFactory
 import coil3.request.crossfade
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -44,18 +45,30 @@ class KultrDLApp : Application(), SingletonImageLoader.Factory {
         )
     }
 
-    /** YouTube changes often; a day-old yt-dlp is checked against the newest release. */
+    /**
+     * YouTube changes often; a day-old yt-dlp is checked against the newest
+     * release, for as long as the app runs. A check that failed (offline,
+     * mostly) doesn't count: it is tried again before the day is over.
+     */
     private fun keepEngineFresh() {
         graph.scope.launch {
             graph.ytDlp.status.first { it !is YtDlp.Status.Starting }
-            val settings = graph.settings.settings.value
-            val now = System.currentTimeMillis()
-            if (!settings.autoUpdateEngine || now - settings.lastEngineCheck < 24 * 3600_000L) return@launch
             delay(8_000)
-            runCatching { graph.ytDlp.update() }
-                .onSuccess { Log.i("KultrDL", "yt-dlp is now $it") }
-                .onFailure { Log.w("KultrDL", "yt-dlp update failed", it) }
-            graph.settings.update { it.copy(lastEngineCheck = now) }
+            while (true) {
+                val settings = graph.settings.settings.value
+                val now = System.currentTimeMillis()
+                if (settings.autoUpdateEngine && now - settings.lastEngineCheck >= 24 * 3600_000L) {
+                    try {
+                        Log.i("KultrDL", "yt-dlp is now ${graph.ytDlp.update()}")
+                        graph.settings.update { it.copy(lastEngineCheck = now) }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        Log.w("KultrDL", "yt-dlp update failed", e)
+                    }
+                }
+                delay(30 * 60_000L)
+            }
         }
     }
 

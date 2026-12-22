@@ -64,24 +64,63 @@ data class Settings(
     val suggestionsWhileCharging: Boolean = false,
 )
 
-/** Settings in one JSON document, so they back up and restore as a whole. */
+/**
+ * Settings in one JSON document, so they back up and restore as a whole.
+ * The Spotify secret and the Last.fm key are kept beside it, sealed by
+ * [SecretBox].
+ */
 class SettingsRepository(context: Context) {
     private val prefs = context.getSharedPreferences("kultrdl.settings", Context.MODE_PRIVATE)
+
+    /** What is sealed in the preferences now, so an ordinary change doesn't seal it again. */
+    private val sealed = HashMap<String, String>()
     private val state = MutableStateFlow(load())
     val settings: StateFlow<Settings> = state.asStateFlow()
 
-    private fun load(): Settings = prefs.getString(KEY, null)
-        ?.let { runCatching { LenientJson.decodeFromString(Settings.serializer(), it) }.getOrNull() }
-        ?: Settings()
+    private fun load(): Settings {
+        val s = prefs.getString(KEY, null)
+            ?.let { runCatching { LenientJson.decodeFromString(Settings.serializer(), it) }.getOrNull() }
+            ?: Settings()
+        val loaded = s.copy(
+            spotifyClientSecret = s.spotifyClientSecret.ifEmpty { open(SPOTIFY) },
+            lastFmApiKey = s.lastFmApiKey.ifEmpty { open(LASTFM) },
+        )
+        // Up to 1.7.0 both were in the document itself.
+        if (s.spotifyClientSecret.isNotEmpty() || s.lastFmApiKey.isNotEmpty()) write(loaded)
+        return loaded
+    }
+
+    private fun open(key: String): String = SecretBox.decrypt(prefs.getString(key, null).orEmpty()).orEmpty().also { sealed[key] = it }
 
     fun update(transform: (Settings) -> Settings) {
         state.update(transform)
-        prefs.edit { putString(KEY, LenientJson.encodeToString(Settings.serializer(), state.value)) }
+        write(state.value)
     }
 
-    fun replace(settings: Settings) = update { settings }
+    @Synchronized
+    private fun write(s: Settings) {
+        // If the phone's key store fails, the secret stays readable in the document rather than being lost.
+        val spotify = seal(SPOTIFY, s.spotifyClientSecret)
+        val lastFm = seal(LASTFM, s.lastFmApiKey)
+        val document = s.copy(
+            spotifyClientSecret = if (spotify) "" else s.spotifyClientSecret,
+            lastFmApiKey = if (lastFm) "" else s.lastFmApiKey,
+        )
+        prefs.edit { putString(KEY, LenientJson.encodeToString(Settings.serializer(), document)) }
+    }
+
+    /** Whether [plain] is now kept sealed under [key]. */
+    private fun seal(key: String, plain: String): Boolean {
+        if (sealed[key] == plain) return true
+        val box = runCatching { SecretBox.encrypt(plain) }.getOrNull() ?: return false
+        prefs.edit { if (plain.isEmpty()) remove(key) else putString(key, box) }
+        sealed[key] = plain
+        return true
+    }
 
     private companion object {
         const val KEY = "settings"
+        const val SPOTIFY = "spotifySecret"
+        const val LASTFM = "lastFmKey"
     }
 }

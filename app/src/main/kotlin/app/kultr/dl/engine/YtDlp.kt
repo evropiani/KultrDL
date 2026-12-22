@@ -11,6 +11,7 @@ import app.kultr.dl.core.links.YtDlpJson
 import app.kultr.dl.core.model.LinkResult
 import app.kultr.dl.core.model.MediaExtractor
 import app.kultr.dl.core.model.Track
+import app.kultr.dl.core.sources.Subsonic
 import com.yausername.ffmpeg.FFmpeg
 import com.yausername.youtubedl_android.YoutubeDL
 import com.yausername.youtubedl_android.YoutubeDLException
@@ -94,7 +95,7 @@ class YtDlp(private val context: Context, private val scope: CoroutineScope) : M
         val build = BuildConfig.VERSION_CODE
         val checked = prefs.getInt("checkedBuild", -1) == build
         try {
-            val out = run(listOf("--version")).out.trim()
+            val out = execute(listOf("--version")).out.trim()
             if (!checked) Log.i(TAG, "yt-dlp runs: $out")
             prefs.edit { putInt("checkedBuild", build) }
         } catch (e: CancellationException) {
@@ -113,10 +114,23 @@ class YtDlp(private val context: Context, private val scope: CoroutineScope) : M
     private val cacheDir: File get() = File(context.cacheDir, "yt-dlp").apply { mkdirs() }
 
     /**
-     * Run yt-dlp with [args] (options and URLs, as on a command line).
-     * Cancelling the coroutine stops the process.
+     * Run yt-dlp with these [options] for [target], a web link. It goes behind
+     * "--", and anything that isn't a link is refused: a saved song's link can
+     * come from someone else's backup, and yt-dlp would follow one that is
+     * really an option. Cancelling the coroutine stops the process.
      */
     suspend fun run(
+        options: List<String>,
+        target: String,
+        processId: String = UUID.randomUUID().toString(),
+        warnings: Boolean = false,
+        progress: ((Float, Long, String) -> Unit)? = null,
+    ): YoutubeDLResponse {
+        if (!Links.isWeb(target)) throw IOException("That isn't a web link, so it can't be opened.")
+        return execute(options + "--" + target, processId, warnings, progress)
+    }
+
+    private suspend fun execute(
         args: List<String>,
         processId: String = UUID.randomUUID().toString(),
         warnings: Boolean = false,
@@ -130,9 +144,11 @@ class YtDlp(private val context: Context, private val scope: CoroutineScope) : M
             try {
                 runInterruptible { YoutubeDL.getInstance().execute(request, processId, progress) }
             } catch (e: YoutubeDLException) {
-                Log.w(TAG, "yt-dlp failed: ${args.filter { it.startsWith("http") || it.contains("search") }.joinToString(" ")}")
-                e.message.orEmpty().lines().filter { it.isNotBlank() }.takeLast(60).forEach { Log.w(TAG, "  $it") }
-                throw e
+                // The login in a Navidrome address belongs neither in the log nor in a message.
+                val message = Subsonic.redact(e.message.orEmpty())
+                Log.w(TAG, "yt-dlp failed: ${Subsonic.redact(args.dropWhile { it != "--" }.drop(1).joinToString(" "))}")
+                message.lines().filter { it.isNotBlank() }.takeLast(60).forEach { Log.w(TAG, "  $it") }
+                throw if (message == e.message) e else YoutubeDLException(message)
             } catch (e: CancellationException) {
                 cancel(processId)
                 throw e
@@ -149,10 +165,10 @@ class YtDlp(private val context: Context, private val scope: CoroutineScope) : M
 
     /** yt-dlp's JSON description of one link. */
     suspend fun describe(url: String, vararg options: String): String =
-        run(listOf("-J", "--no-playlist", *options, url)).out
+        run(listOf("-J", "--no-playlist", *options), url).out
 
     override suspend fun search(prefix: String, query: String, limit: Int): List<Track> {
-        val out = run(listOf("-J", "--flat-playlist", "$prefix$limit:$query")).out
+        val out = execute(listOf("-J", "--flat-playlist", "--", "$prefix$limit:$query")).out
         return YtDlpJson.parseSearch(out)
     }
 
@@ -160,7 +176,7 @@ class YtDlp(private val context: Context, private val scope: CoroutineScope) : M
         // A video opened from inside a playlist or mix is just that video.
         val single = Links.classify(url).kind == LinkTarget.Kind.TRACK
         val mode = if (single) listOf("--no-playlist") else listOf("--flat-playlist", "--playlist-end", "500")
-        val out = run(listOf("-J") + mode + url).out
+        val out = run(listOf("-J") + mode, url).out
         return YtDlpJson.parse(out)
     }
 

@@ -72,7 +72,8 @@ takes them again when started by hand.
   | FTP | password or anonymous | none — unencrypted |
 
   Passwords and keys are encrypted with a key kept in the Android Keystore.
-  Backups include the servers and their folders but not their passwords.
+  Backups leave the servers out unless you switch “Include servers” on, and
+  then hold only their addresses and folders, never usernames, passwords or keys.
 
 - **Follow artists.** Search for them, or choose “Follow artist” on an album or
   in a song's menu. Their new releases show on Home and in Library → Following
@@ -176,10 +177,13 @@ stops if they are missing; no signing key is ever committed to this
 repository. A local `assembleRelease` without `KULTRDL_KEYSTORE_FILE` builds
 an unsigned APK.
 
+The release workflow also stops if the APKs carry any other certificate than
+that key's, and only its last job, which runs none of the build, may publish.
+
 Releases up to v1.3.0 were signed with a key that was public in this
-repository. The first release signed with the new key cannot install over
-them: back up the library (Settings → Backup and reset), uninstall the old
-app once, then install the new one.
+repository, so their APKs have been taken down. Newer versions cannot install
+over them: back up the library (Settings → Backup and reset), uninstall the
+old app once, then install the new one.
 
 ## How it is put together
 

@@ -1,6 +1,7 @@
 package app.kultr.dl.data
 
 import androidx.room.withTransaction
+import app.kultr.dl.core.links.BackupLinks
 import app.kultr.dl.core.model.Track
 import app.kultr.dl.data.db.KultrDLDatabase
 import app.kultr.dl.data.db.OwnedSongEntity
@@ -55,7 +56,8 @@ class Library(private val db: KultrDLDatabase, scope: CoroutineScope) {
         if (list.isEmpty()) return
         list.forEach { registry[it.id] = it }
         db.withTransaction {
-            val existing = tracks.getAll(list.map { it.id }.distinct()).associateBy { it.id }
+            // Before Android 12, SQLite takes at most 999 values in one query.
+            val existing = list.map { it.id }.distinct().chunked(500).flatMap { tracks.getAll(it) }.associateBy { it.id }
             for (t in list.distinctBy { it.id }) {
                 val old = existing[t.id]
                 if (old == null) tracks.insertIgnore(TrackEntity.from(t)) else tracks.update(old.withMetadata(t))
@@ -174,20 +176,24 @@ class Library(private val db: KultrDLDatabase, scope: CoroutineScope) {
         return BackupFile(
             settings = settings,
             tracks = keep.map {
-                BackupTrack(it.toTrack(), it.favorite, it.favoritedAt, it.saved, it.savedAt, it.playCount, it.lastPlayedAt, it.matchedUrl)
+                BackupTrack(BackupLinks.outgoing(it.toTrack()), it.favorite, it.favoritedAt, it.saved, it.savedAt, it.playCount, it.lastPlayedAt, it.matchedUrl)
             },
             playlists = playlists.all().map { p ->
-                BackupPlaylist(p.name, entries[p.id].orEmpty().sortedBy { it.position }.map { it.trackId }, p.sourceUrl, p.artworkUrl)
+                BackupPlaylist(p.name, entries[p.id].orEmpty().sortedBy { it.position }.map { it.trackId }, p.sourceUrl, BackupLinks.outgoingCover(p.artworkUrl))
             },
         )
     }
 
-    /** Merge a backup in: nothing already here is lost, and playlists are added alongside. */
+    /**
+     * Merge a backup in: nothing already here is lost, and playlists are
+     * added alongside. Its links are checked first (see [BackupLinks]).
+     */
     suspend fun restore(file: BackupFile): Int {
         db.withTransaction {
             for (b in file.tracks) {
-                val old = tracks.get(b.track.id)
-                val base = old?.withMetadata(b.track) ?: TrackEntity.from(b.track)
+                val track = BackupLinks.incoming(b.track)
+                val old = tracks.get(track.id)
+                val base = old?.withMetadata(track) ?: TrackEntity.from(track)
                 tracks.upsert(
                     base.copy(
                         favorite = base.favorite || b.favorite,
@@ -196,13 +202,13 @@ class Library(private val db: KultrDLDatabase, scope: CoroutineScope) {
                         savedAt = base.savedAt ?: b.savedAt,
                         playCount = maxOf(base.playCount, b.playCount),
                         lastPlayedAt = listOfNotNull(base.lastPlayedAt, b.lastPlayedAt).maxOrNull(),
-                        matchedUrl = base.matchedUrl ?: b.matchedUrl,
+                        matchedUrl = base.matchedUrl ?: BackupLinks.web(b.matchedUrl),
                     ),
                 )
             }
             val known = file.tracks.map { it.track.id }.toSet()
             for (p in file.playlists) {
-                val id = playlists.insert(PlaylistEntity(name = p.name, sourceUrl = p.sourceUrl, artworkUrl = p.artworkUrl))
+                val id = playlists.insert(PlaylistEntity(name = p.name, sourceUrl = p.sourceUrl, artworkUrl = BackupLinks.cover(p.artworkUrl)))
                 playlists.insertEntries(p.trackIds.filter { it in known }.mapIndexed { i, trackId -> PlaylistTrackEntity(id, i, trackId) })
             }
         }
@@ -211,12 +217,27 @@ class Library(private val db: KultrDLDatabase, scope: CoroutineScope) {
 
     // ------------------------------------------------------------- searches --
 
+    /**
+     * Results show while the user is still typing, so a pause on the way to
+     * "daft punk" searches for "daft p" too. Only the last of such a run is kept.
+     */
     suspend fun rememberSearch(query: String) {
         val q = query.trim()
-        if (q.length >= 2) db.searches().upsert(SearchEntity(q))
+        if (q.length < 2) return
+        db.withTransaction {
+            val last = db.searches().last()
+            if (last != null && System.currentTimeMillis() - last.at < TYPING_MS && (q.startsWith(last.query, ignoreCase = true) || last.query.startsWith(q, ignoreCase = true))) {
+                db.searches().delete(last.query)
+            }
+            db.searches().upsert(SearchEntity(q))
+        }
     }
 
     suspend fun forgetSearch(query: String) = db.searches().delete(query)
 
     suspend fun clearSearches() = db.searches().clear()
+
+    private companion object {
+        const val TYPING_MS = 60_000L
+    }
 }

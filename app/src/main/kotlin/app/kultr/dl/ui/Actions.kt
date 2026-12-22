@@ -12,6 +12,7 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import app.kultr.dl.AppGraph
 import app.kultr.dl.core.discover.ArtistRef
 import app.kultr.dl.core.model.Collection
+import app.kultr.dl.core.model.Source
 import app.kultr.dl.core.model.Track
 import app.kultr.dl.core.taste.Credits
 import app.kultr.dl.data.Destination
@@ -343,9 +344,10 @@ class AppActions(
     fun openDownloads() = navigate(Routes.DOWNLOADS)
 
     fun share(track: Track) {
-        val url = track.pageUrl ?: track.streamUrl ?: return
+        // A song from the phone or from Navidrome has no page others can open, and where the server is stays private.
+        val url = (track.pageUrl ?: track.streamUrl).takeIf { track.source != Source.NAVIDROME && track.source != Source.PHONE }
         val send = Intent(Intent.ACTION_SEND).setType("text/plain")
-            .putExtra(Intent.EXTRA_TEXT, "${track.artist} – ${track.title}\n$url")
+            .putExtra(Intent.EXTRA_TEXT, listOfNotNull("${track.artist} – ${track.title}", url).joinToString("\n"))
         context.startActivity(Intent.createChooser(send, "Share").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     }
 

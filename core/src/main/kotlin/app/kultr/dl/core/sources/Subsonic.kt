@@ -14,6 +14,8 @@ import java.net.URLEncoder
 import java.security.MessageDigest
 import java.security.SecureRandom
 import java.time.Instant
+import okhttp3.HttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 
@@ -96,13 +98,21 @@ class Subsonic(private val http: Http, val server: Server) {
     /** Ask the server to look for new files now (only admins may). */
     suspend fun startScan(): Boolean = call("startScan").at("scanStatus").at("scanning").str == "true"
 
+    /** The server's address the way OkHttp writes it (lower case, without a default port), so it compares with a request's. */
+    private val address: HttpUrl? = server.base.toHttpUrlOrNull()
+
     /** Where a song streams from, without the login; [authenticate] adds it when the request is made. */
     fun streamUrl(songId: String): String = "${server.base}/rest/stream?id=${enc(songId)}"
+
+    /** The song's original file, without the login. */
+    fun downloadUrl(songId: String): String = "${server.base}/rest/download?id=${enc(songId)}"
 
     fun coverUrl(coverArt: String, size: Int = 600): String = "${server.base}/rest/getCoverArt?id=${enc(coverArt)}&size=$size"
 
     /** [url] with the login added (a fresh salt and token each time), for a request to this server. */
     fun authenticate(url: String): String {
+        // The login works like the password for as long as that stays the same: never hand it to another server.
+        if (!owns(url)) throw IOException("That address isn't on the Navidrome server you're signed in to.")
         val sep = if ('?' in url) '&' else '?'
         return url + sep + authParams().entries.joinToString("&") { (k, v) -> "$k=${enc(v)}" }
     }
@@ -112,10 +122,30 @@ class Subsonic(private val http: Http, val server: Server) {
         return mapOf("u" to server.username, "t" to md5(server.password + salt), "s" to salt, "v" to API_VERSION, "c" to CLIENT, "f" to "json")
     }
 
-    fun owns(url: String): Boolean = url.startsWith(server.base + "/rest/")
+    fun owns(url: String): Boolean = url.toHttpUrlOrNull()?.let(::owns) ?: false
+
+    fun owns(url: HttpUrl): Boolean {
+        val a = address ?: return false
+        return url.scheme == a.scheme && url.host == a.host && url.port == a.port &&
+            url.encodedPath.startsWith(a.encodedPath.trimEnd('/') + "/rest/")
+    }
+
+    /**
+     * What to ask for instead of [url], with the login: the same address when
+     * it's on this server, and this server's own cover when it's a cover
+     * saved under an earlier address (or in a backup, which has none). Null
+     * for everything else, and for requests that carry a login already.
+     */
+    fun signed(url: HttpUrl): String? {
+        if (LOGIN.any { url.queryParameter(it) != null }) return null
+        if (owns(url)) return authenticate(url.toString())
+        if (!url.encodedPath.endsWith(COVER_PATH)) return null
+        val id = url.queryParameter("id")?.takeIf { it.isNotEmpty() } ?: return null
+        return authenticate(coverUrl(id, url.queryParameter("size")?.toIntOrNull() ?: 600))
+    }
 
     fun toTrack(song: Song): Track = Track(
-        id = "navidrome:${song.id}",
+        id = ID_PREFIX + song.id,
         source = Source.NAVIDROME,
         title = song.title,
         artist = song.artist,
@@ -140,6 +170,15 @@ class Subsonic(private val http: Http, val server: Server) {
     companion object {
         const val API_VERSION = "1.16.1"
         const val CLIENT = "KultrDL"
+        private const val COVER_PATH = "/rest/getCoverArt"
+        private const val ID_PREFIX = "navidrome:"
+
+        /** Stands in for the server's address in backups; ".invalid" never leads anywhere. */
+        private const val NOWHERE = "http://navidrome.invalid"
+
+        /** The login as it stands in an address: user, token, salt, password, API key. */
+        private val LOGIN = listOf("u", "t", "s", "p", "apiKey")
+        private val LOGIN_IN_TEXT = Regex("([?&](?:u|t|s|p|apiKey)=)[^&\\s\"'<>]+")
         private const val MAX_SONGS = 200_000
         private val random = SecureRandom()
 
@@ -150,6 +189,25 @@ class Subsonic(private val http: Http, val server: Server) {
             u = u.replace(Regex("/app(/.*)?$"), "").replace(Regex("/rest(/.*)?$"), "")
             return u.trimEnd('/')
         }
+
+        /** The server's id of a Navidrome [track], from the track's own. */
+        fun songId(track: Track): String? =
+            if (track.source == Source.NAVIDROME) track.id.removePrefix(ID_PREFIX).takeIf { it.isNotEmpty() && it != track.id } else null
+
+        /** [url] without which server it is on, for a backup: "/rest/…" and everything after stays. */
+        fun withoutServer(url: String?): String? {
+            val parsed = url?.toHttpUrlOrNull() ?: return null
+            val at = parsed.encodedPath.indexOf("/rest/").takeIf { it >= 0 } ?: return null
+            val id = parsed.queryParameter("id") ?: return null
+            val size = parsed.queryParameter("size")?.toIntOrNull()
+            return NOWHERE + parsed.encodedPath.substring(at) + "?id=" + enc(id) + (size?.let { "&size=$it" } ?: "")
+        }
+
+        /** Whether [url] is a cover on a Navidrome server, whichever that is. */
+        fun isCover(url: String?): Boolean = url?.toHttpUrlOrNull()?.encodedPath?.endsWith(COVER_PATH) == true
+
+        /** [text] (a log line, an error) with any login in an address blanked out. */
+        fun redact(text: String): String = LOGIN_IN_TEXT.replace(text) { it.groupValues[1] + "…" }
 
         private fun enc(s: String) = URLEncoder.encode(s, "UTF-8").replace("+", "%20")
 

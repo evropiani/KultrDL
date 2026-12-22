@@ -15,7 +15,6 @@ import app.kultr.dl.data.Library
 import app.kultr.dl.data.SettingsRepository
 import app.kultr.dl.data.StreamQuality
 import app.kultr.dl.data.describe
-import java.io.File
 import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CancellationException
@@ -46,6 +45,8 @@ class StreamResolver(
     private val scope: CoroutineScope,
     /** The user's Navidrome server, for its songs. */
     private val navidrome: () -> Subsonic? = { null },
+    /** Whether a saved download is still on the phone. */
+    private val onPhone: (uri: String) -> Boolean,
     /** The player's HTTP client: getting a stream ready opens the connection it will then reuse. */
     private val http: OkHttpClient? = null,
 ) {
@@ -239,19 +240,26 @@ class StreamResolver(
      */
     private suspend fun own(trackId: String): Resolved? {
         val track = library.track(trackId) ?: return null
-        val url = track.streamUrl ?: return null
         return when (track.source) {
-            Source.PHONE -> Resolved.Local(Uri.parse(url))
-            Source.NAVIDROME -> Resolved.Remote(url, emptyMap(), hls = false)
+            Source.PHONE -> track.streamUrl?.let { Resolved.Local(Uri.parse(it)) }
+            // Always from the server signed in to now, whatever address the song was saved with.
+            Source.NAVIDROME -> Resolved.Remote(server().streamUrl(songId(track)), emptyMap(), hls = false)
             else -> null
         }
     }
 
+    private fun server(): Subsonic =
+        navidrome() ?: throw IOException("Navidrome isn't connected any more (Settings → Recommendations → Navidrome).")
+
+    private fun songId(track: Track): String = Subsonic.songId(track) ?: throw IOException("Unknown Navidrome song.")
+
+    /** The downloaded file. One deleted outside the app is forgotten, so the song streams and can be downloaded again. */
     private suspend fun local(trackId: String): Resolved? {
         val uri = library.entity(trackId)?.localUri ?: return null
-        val parsed = Uri.parse(uri)
-        if (parsed.scheme == "file" && parsed.path?.let { File(it).exists() } != true) return null
-        return Resolved.Local(parsed)
+        if (withContext(Dispatchers.IO) { onPhone(uri) }) return Resolved.Local(Uri.parse(uri))
+        Log.i(TAG, "The file of $trackId is gone from the phone")
+        library.setLocal(trackId, null, null, null)
+        return null
     }
 
     private suspend fun fetch(trackId: String): Resolved {
@@ -306,11 +314,7 @@ class StreamResolver(
     suspend fun sourceUrl(track: Track): String {
         when (track.source) {
             // The original file, with the login (yt-dlp makes its own requests).
-            Source.NAVIDROME -> {
-                val server = navidrome() ?: throw IOException("Navidrome isn't connected any more (Settings → Recommendations → Navidrome).")
-                val stream = track.streamUrl ?: throw IOException("Unknown Navidrome song.")
-                return server.authenticate(stream.replace("/rest/stream?", "/rest/download?"))
-            }
+            Source.NAVIDROME -> return server().let { it.authenticate(it.downloadUrl(songId(track))) }
             Source.PHONE -> throw IOException("“${track.title}” is already on this phone.")
             else -> Unit
         }

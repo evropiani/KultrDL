@@ -41,13 +41,8 @@ class AppGraph(val app: Application) {
         // Navidrome covers and streams are stored without the login; it is added to each request.
         .addInterceptor { chain ->
             val request = chain.request()
-            val server = navidrome.client(http)
-            val url = request.url.toString()
-            if (server != null && server.owns(url) && request.url.queryParameter("t") == null && request.url.queryParameter("p") == null) {
-                chain.proceed(request.newBuilder().url(server.authenticate(url)).build())
-            } else {
-                chain.proceed(request)
-            }
+            val signed = navidrome.client(http)?.signed(request.url)
+            chain.proceed(if (signed != null) request.newBuilder().url(signed).build() else request)
         }
         .build()
     val http = Http(okHttp)
@@ -73,8 +68,8 @@ class AppGraph(val app: Application) {
         bandcampBrowser = BandcampWeb(app),
     )
 
-    val resolver = StreamResolver(library, catalog, ytDlp, settings, scope, navidrome = { navidrome.client(http) }, http = okHttp)
     val saver = MediaSaver(app)
+    val resolver = StreamResolver(library, catalog, ytDlp, settings, scope, navidrome = { navidrome.client(http) }, onPhone = saver::exists, http = okHttp)
     val youtubeCheck = YouTubeCheck(ytDlp, okHttp, settings)
     val downloads = Downloads(app, db.downloads(), library, settings, servers, resolver, ytDlp, saver, okHttp, scope)
     val follows = Follows(app, catalog, library, settings, taste, downloads, messages, scope)

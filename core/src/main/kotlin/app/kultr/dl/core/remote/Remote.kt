@@ -81,7 +81,9 @@ interface RemoteSession : Closeable {
 
     /**
      * Stores [input] at [path]: first under a temporary name, then renamed,
-     * so a music server never picks up half a file. Replaces what is there.
+     * so a music server never picks up half a file. Replaces what is there,
+     * and only once the new file is complete: if anything fails before that,
+     * the old one is still in place.
      */
     fun upload(input: InputStream, path: String, progress: (sent: Long) -> Unit = {})
 
@@ -99,6 +101,44 @@ object Remote {
 
     /** Opens, runs [block], closes. */
     inline fun <T> use(connection: Connection, block: (RemoteSession) -> T): T = open(connection).use(block)
+}
+
+/**
+ * Puts the finished upload [partial] where [target] is. Most servers rename
+ * over an existing file. Where one doesn't, the old file steps aside first
+ * and comes back if the rename still fails, so there is never a moment in
+ * which neither of them is on the server.
+ *
+ * [rename] and [exists] say whether it worked, or is there; [failed] throws
+ * the reason of the last rename.
+ */
+internal fun swapIn(
+    partial: String,
+    target: String,
+    rename: (from: String, to: String) -> Boolean,
+    exists: (String) -> Boolean,
+    delete: (String) -> Unit,
+    failed: () -> Nothing,
+) {
+    if (rename(partial, target)) return
+    // Nothing in the way: the server refused for another reason.
+    if (!exists(target)) failed()
+    val aside = "$target.old"
+    if (exists(aside)) delete(aside)
+    if (!rename(target, aside)) failed()
+    val moved = runCatching { rename(partial, target) }
+    if (moved.getOrDefault(false)) {
+        delete(aside)
+        return
+    }
+    rename(aside, target)
+    moved.exceptionOrNull()?.let { throw it }
+    failed()
+}
+
+/** The whole file has to be there before it replaces anything. [there] is null when the server doesn't say. */
+internal fun checkComplete(sent: Long, there: Long?) {
+    if (there != null && there != sent) throw RemoteException("Only $there of $sent bytes arrived on the server. Try again.")
 }
 
 /** A readable reason, with the original error as its cause. */
@@ -182,7 +222,8 @@ internal class CountingInputStream(
     private val onCount: (Long) -> Unit,
     private val stop: () -> Boolean = { false },
 ) : FilterInputStream(input) {
-    private var count = 0L
+    var count = 0L
+        private set
     private var reported = 0L
 
     override fun read(): Int {

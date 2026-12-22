@@ -285,7 +285,7 @@ class Downloads(
                 if (YouTubeProfile.isYouTube(source)) options.youtubeProfile.order() else listOf(null)
             for ((attempt, profile) in profiles.withIndex()) {
                 try {
-                    ytDlp.run(common + profile?.args.orEmpty() + source, processId(row.trackId), progress = { percent, _, line ->
+                    ytDlp.run(common + profile?.args.orEmpty(), source, processId(row.trackId), progress = { percent, _, line ->
                         val fraction = (percent / 100f).coerceIn(0f, 1f)
                         val stage = if (line.contains("[ExtractAudio]") || line.contains("[Metadata]")) "Converting…" else "Downloading…"
                         onProgress(fraction * 0.9f, stage)

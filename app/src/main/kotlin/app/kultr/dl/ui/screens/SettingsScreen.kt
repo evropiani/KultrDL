@@ -410,15 +410,17 @@ private fun BackupSettings(s: Settings) {
     val graph = actions.graph
     val context = LocalContext.current
     var confirmHistory by remember { mutableStateOf(false) }
+    var withServers by remember { mutableStateOf(false) }
     val export = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
         uri ?: return@rememberLauncherForActivityResult
         actions.launch {
-            val file = graph.library.snapshot(s.copy(spotifyClientSecret = "", lastFmApiKey = ""))
+            val settings = s.copy(spotifyClientSecret = "", lastFmApiKey = "", destination = s.destination.takeIf { withServers })
+            val file = graph.library.snapshot(settings)
                 .copy(
-                    servers = graph.servers.servers.value.map { it.withoutSecrets() },
+                    servers = if (withServers) graph.servers.servers.value.map { it.withoutLogin() } else emptyList(),
                     taste = graph.taste.data.value,
                     following = graph.follows.forBackup.ifEmpty { null },
-                    navidrome = graph.navidrome.config.value.takeIf { it.configured }?.withoutSecrets(),
+                    navidrome = graph.navidrome.config.value.takeIf { withServers && it.configured }?.withoutLogin(),
                 )
             withContext(Dispatchers.IO) {
                 context.contentResolver.openOutputStream(uri)?.use { it.write(file.encode().toByteArray()) }
@@ -436,18 +438,26 @@ private fun BackupSettings(s: Settings) {
             val servers = graph.servers.restore(file.servers)
             file.taste?.let(graph.taste::restore)
             file.following?.let(graph.follows::restore)
-            file.navidrome?.let { nav -> if (!graph.navidrome.config.value.configured) graph.navidrome.update { nav.copy(lastSyncAt = 0) } }
+            file.navidrome?.let { nav -> if (!graph.navidrome.config.value.configured) graph.navidrome.update { nav.copy(password = "", adminPassword = "", lastSyncAt = 0) } }
             file.settings?.let { restored ->
-                graph.settings.update { restored.copy(spotifyClientSecret = it.spotifyClientSecret, lastFmApiKey = it.lastFmApiKey) }
+                graph.settings.update {
+                    restored.copy(
+                        spotifyClientSecret = it.spotifyClientSecret,
+                        lastFmApiKey = it.lastFmApiKey,
+                        destination = restored.destination?.takeIf { d -> graph.servers.get(d.serverId) != null } ?: it.destination,
+                        lastEngineCheck = it.lastEngineCheck,
+                    )
+                }
             }
             graph.messages.show(
                 "Restored $count tracks and ${file.playlists.size} playlists" +
-                    if (servers > 0) "; enter the passwords for ${Format.count(servers, "server")} again" else "",
+                    if (servers > 0) "; enter the username and password for ${Format.count(servers, "server")} again" else "",
                 MessageKind.SUCCESS,
             )
         }
     }
-    SettingRow("Back up library", hint = "Favourites, saved tracks, playlists, artists you follow, history, settings and servers (without passwords), as one file.", onClick = { export.launch("KultrDL-backup.json") })
+    SettingRow("Back up library", hint = "Favourites, saved tracks, playlists, artists you follow, history and settings, as one file.", onClick = { export.launch("KultrDL-backup.json") })
+    Toggle("Include servers", withServers, hint = "Their addresses and folders, and where your Navidrome is. Never usernames, passwords or keys.") { withServers = it }
     SettingRow("Restore a backup", hint = "Adds to what's here; nothing is removed.", onClick = { restore.launch(arrayOf("application/json", "text/plain", "*/*")) })
     SettingRow("Clear listening history", onClick = { confirmHistory = true })
     SettingRow("Clear recent searches", onClick = { actions.launch { graph.library.clearSearches() } })

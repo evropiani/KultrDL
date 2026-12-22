@@ -10,6 +10,7 @@ data class LinkTarget(val source: Source, val kind: Kind, val id: String?, val u
 
 object Links {
     private val URL = Regex("https?://[^\\s<>\"']+", RegexOption.IGNORE_CASE)
+    private val WEB = Regex("https?://[^\\s/?#][^\\p{Cntrl}]*", RegexOption.IGNORE_CASE)
     private val SPOTIFY_URI = Regex("^spotify:(track|album|playlist|artist):([A-Za-z0-9]+)$")
 
     /** The first link in shared text ("Listen to this: https://…"). */
@@ -18,6 +19,13 @@ object Links {
         if (SPOTIFY_URI.matches(t)) return t
         return URL.find(t)?.value?.trimEnd('.', ',', ')', ']', '!', '?')
     }
+
+    /**
+     * Whether [url] is a web address and nothing else. Links that come out of
+     * a backup or a page are checked with this before yt-dlp or the player
+     * gets them: yt-dlp would take one that starts with a dash as an option.
+     */
+    fun isWeb(url: String): Boolean = WEB.matches(url)
 
     fun isLink(text: String): Boolean = find(text) != null && text.trim().let { it.startsWith("http", true) || it.startsWith("spotify:") }
 

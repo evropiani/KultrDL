@@ -37,5 +37,18 @@ class TextTest {
         assertEquals(listOf("AC/DC"), Text.splitArtists("AC/DC"))
         assertEquals(listOf("A", "B"), Text.splitArtists("A / B"))
         assertEquals("A_B", Text.fileName("A/B"))
+        // File systems count bytes: 120 Japanese letters are 360 of them.
+        val long = Text.fileName("あ".repeat(120))
+        assertTrue(long.toByteArray().size in 190..200)
+        // Never half a letter, and no space or dot left at the end.
+        assertEquals("🎵".repeat(50), Text.fileName("🎵".repeat(90)))
+        assertEquals("ab", Text.fileName("ab .cd", max = 4))
+        assertEquals("track", Text.fileName("..."))
+    }
+
+    @Test
+    fun oddHtmlEntitiesStayAsTheyAre() {
+        assertEquals("A&B 'c' é", Text.unescapeHtml("A&amp;B &#39;c&#x27; &#xE9;"))
+        assertEquals("&#99999999; &#x110000; &#99999999999;", Text.unescapeHtml("&#99999999; &#x110000; &#99999999999;"))
     }
 }

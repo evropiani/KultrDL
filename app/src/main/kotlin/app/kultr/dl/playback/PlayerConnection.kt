@@ -2,6 +2,7 @@ package app.kultr.dl.playback
 
 import android.content.ComponentName
 import android.content.Context
+import android.util.Log
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
@@ -13,6 +14,7 @@ import app.kultr.dl.data.Library
 import app.kultr.dl.data.SettingsRepository
 import com.google.common.util.concurrent.ListenableFuture
 import com.google.common.util.concurrent.MoreExecutors
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -155,7 +157,14 @@ class PlayerConnection(
     private fun remembered(tracks: List<Track>, then: (List<MediaItem>) -> Unit) {
         // The controller lives on the main thread; only the database work leaves it.
         scope.launch(Dispatchers.Main.immediate) {
-            withContext(Dispatchers.IO) { library.remember(tracks) }
+            try {
+                withContext(Dispatchers.IO) { library.remember(tracks) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // They can still play: the library has them in memory.
+                Log.w("KultrDL", "Couldn't store ${tracks.size} songs", e)
+            }
             then(tracks.map(MediaItems::from))
         }
     }

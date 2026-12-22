@@ -1,6 +1,7 @@
 package app.kultr.dl.engine
 
 import android.content.Context
+import android.util.AtomicFile
 import android.util.Log
 import app.kultr.dl.core.Catalog
 import app.kultr.dl.core.ScreenshotContent
@@ -81,7 +82,8 @@ class Follows(
     /** Alerts and the daily schedule are its job; set right after both are made. */
     lateinit var recommender: Recommender
 
-    private val file = File(context.filesDir, "following.json")
+    /** Written to a new file that then takes the old one's place, so a save that is cut off loses nothing. */
+    private val file = AtomicFile(File(context.filesDir, "following.json"))
     private val saving = Mutex()
     private val mutex = Mutex()
     private val data = MutableStateFlow(load())
@@ -103,12 +105,23 @@ class Follows(
     private val looking = MutableStateFlow<Set<String>>(emptySet())
 
     private fun load(): FollowsData =
-        runCatching { LenientJson.decodeFromString(FollowsData.serializer(), file.readText()) }.getOrDefault(FollowsData())
+        runCatching { LenientJson.decodeFromString(FollowsData.serializer(), file.readFully().decodeToString()) }.getOrDefault(FollowsData())
 
     private fun change(transform: (FollowsData) -> FollowsData) {
         data.update(transform)
         scope.launch(Dispatchers.IO) {
-            saving.withLock { runCatching { file.writeText(LenientJson.encodeToString(FollowsData.serializer(), data.value)) } }
+            saving.withLock { runCatching { save(LenientJson.encodeToString(FollowsData.serializer(), data.value)) }.onFailure { Log.w(TAG, "Couldn't save the artists followed", it) } }
+        }
+    }
+
+    private fun save(json: String) {
+        val out = file.startWrite()
+        try {
+            out.write(json.toByteArray())
+            file.finishWrite(out)
+        } catch (e: Throwable) {
+            file.failWrite(out)
+            throw e
         }
     }
 

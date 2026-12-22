@@ -1,5 +1,8 @@
 package app.kultr.dl.core
 
+import app.kultr.dl.core.links.BackupLinks
+import app.kultr.dl.core.model.Source
+import app.kultr.dl.core.model.Track
 import app.kultr.dl.core.net.Http
 import app.kultr.dl.core.sources.Deezer
 import app.kultr.dl.core.sources.ListenBrainz
@@ -8,11 +11,13 @@ import app.kultr.dl.core.sources.YouTubeMusic
 import app.kultr.dl.core.util.parseJson
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.test.runTest
 import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
 import org.junit.Test
 
@@ -130,6 +135,51 @@ class RecommendationSourcesTest {
         } finally {
             server.close()
         }
+    }
+
+    @Test
+    fun subsonicLoginGoesToThatServerOnly() {
+        // OkHttp writes addresses its own way: lower case, no default port, accents encoded.
+        val client = Subsonic(Http(OkHttpClient()), Subsonic.Server("http://NAS.Local:80/müsik/", "me", "pw"))
+        val stream = client.streamUrl("s 1").toHttpUrl()
+        assertTrue(client.owns(stream))
+        assertTrue(client.signed(stream)!!.contains("&t="))
+        assertNull(client.signed(client.signed(stream)!!.toHttpUrl()), "signed once is enough")
+
+        for (other in listOf("http://evil.example/rest/stream?id=1", "https://nas.local/m%C3%BCsik/rest/stream?id=1", "http://nas.local:8080/müsik/rest/stream?id=1", "http://nas.local/rest/stream?id=1", "http://nas.local/müsik/rest/../x?id=1")) {
+            assertFalse(client.owns(other), other)
+            assertNull(client.signed(other.toHttpUrl()), other)
+            assertFailsWith<java.io.IOException> { client.authenticate(other) }
+        }
+
+        // A cover saved under an old address, or in a backup, is asked for here.
+        val cover = client.signed("https://old.example:4533/rest/getCoverArt?id=al-1&size=300".toHttpUrl())!!.toHttpUrl()
+        assertTrue(client.owns(cover))
+        assertEquals(listOf("al-1", "300"), listOf(cover.queryParameter("id"), cover.queryParameter("size")))
+    }
+
+    @Test
+    fun loginsStayOutOfLogs() {
+        assertEquals("GET http://nas/rest/download?id=1&u=…&t=…&s=…&v=1.16.1 \"x\"", Subsonic.redact("GET http://nas/rest/download?id=1&u=me&t=0a1b&s=2c3d&v=1.16.1 \"x\""))
+    }
+
+    @Test
+    fun backupsCarryNoServerAddressAndNoOptions() {
+        val client = Subsonic(Http(OkHttpClient()), Subsonic.Server("https://music.example.com/nd", "me", "pw"))
+        val song = Track("navidrome:s1", Source.NAVIDROME, "T", "A", artworkUrl = client.coverUrl("c1"), streamUrl = client.streamUrl("s1"))
+        val out = BackupLinks.outgoing(song)
+        assertFalse("example" in out.toString(), out.toString())
+        assertEquals("s1", Subsonic.songId(out))
+        assertTrue(client.owns(client.signed(out.artworkUrl!!.toHttpUrl())!!))
+        assertEquals(out, BackupLinks.incoming(out))
+
+        val bad = Track("web:1", Source.WEB, "T", "A", artworkUrl = "file:///data/x", pageUrl = "javascript:1", streamUrl = "--update-to=a/b", matchUrl = " https://x.example/")
+        val clean = BackupLinks.incoming(bad)
+        assertEquals(listOf(null, null, null, null), listOf(clean.artworkUrl, clean.pageUrl, clean.streamUrl, clean.matchUrl))
+        assertNull(BackupLinks.incoming(bad.copy(source = Source.PHONE, streamUrl = "file:///data/data/app.kultr.dl/x")).streamUrl)
+        assertEquals("content://media/external/audio/media/7", BackupLinks.incoming(bad.copy(source = Source.PHONE, streamUrl = "content://media/external/audio/media/7")).streamUrl)
+        assertEquals("https://youtu.be/x?a=b c", BackupLinks.web("https://youtu.be/x?a=b c"))
+        assertNull(BackupLinks.web("https://x.example/\n--exec=a"))
     }
 
     @Test

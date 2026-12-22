@@ -65,7 +65,8 @@ class YouTubeCheck(
     private suspend fun probe(profile: YouTubeProfile): Pair<Boolean, List<String>> {
         val started = System.currentTimeMillis()
         val response = ytDlp.run(
-            listOf("-J", "--no-playlist", "-f", "bestaudio[protocol^=http]/bestaudio") + profile.args + TEST_URL,
+            listOf("-J", "--no-playlist", "-f", "bestaudio[protocol^=http]/bestaudio") + profile.args,
+            TEST_URL,
             warnings = true,
         )
         val info = mutableListOf<String>()

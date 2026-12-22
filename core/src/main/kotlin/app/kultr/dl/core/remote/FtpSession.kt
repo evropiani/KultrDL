@@ -52,13 +52,46 @@ internal class FtpSession private constructor(private val ftp: FTPClient, overri
         val target = RemotePath.resolve(home, path)
         val partial = "$target.part"
         val counting = CountingInputStream(input, progress, stop = { closed })
-        if (!ftp.storeFile(partial, counting)) {
-            if (closed) throw RemoteException("Cancelled")
-            fail("write", target)
+        var done = false
+        var sending = true
+        try {
+            val stored = ftp.storeFile(partial, counting)
+            sending = false
+            if (!stored) {
+                if (closed) throw RemoteException("Cancelled")
+                fail("write", target)
+            }
+            counting.finish()
+            checkComplete(counting.count, size(partial))
+            var refused: RemoteException? = null
+            swapIn(
+                partial,
+                target,
+                rename = { from, to -> ftp.rename(from, to).also { if (!it) refused = reason("rename", target) } },
+                exists = { size(it) != null || listed(it) },
+                delete = { ftp.deleteFile(it) },
+            ) { throw refused ?: reason("rename", target) }
+            done = true
+        } finally {
+            // Half a file is of no use to anyone; the connection may be gone, though.
+            if (!done && !closed) {
+                runCatching {
+                    // Cut off on this side: the server's answer to the upload is still to come.
+                    if (sending) ftp.completePendingCommand()
+                    ftp.deleteFile(partial)
+                }
+            }
         }
-        counting.finish()
-        ftp.deleteFile(target)
-        if (!ftp.rename(partial, target)) fail("rename", target)
+    }
+
+    /** How large the server says the file is, or null when it isn't there or the server doesn't say. */
+    private fun size(path: String): Long? = if (ftp.hasFeature("SIZE")) ftp.getSize(path)?.trim()?.toLongOrNull() else null
+
+    /** For servers without SIZE. */
+    private fun listed(path: String): Boolean {
+        if (ftp.hasFeature("SIZE") || !ftp.changeWorkingDirectory(RemotePath.parent(path))) return false
+        val name = RemotePath.name(path)
+        return ftp.listFiles().any { it?.name == name }
     }
 
     override fun delete(path: String) {
@@ -72,10 +105,13 @@ internal class FtpSession private constructor(private val ftp: FTPClient, overri
         runCatching { ftp.disconnect() }
     }
 
-    private fun fail(action: String, path: String): Nothing {
+    private fun fail(action: String, path: String): Nothing = throw reason(action, path)
+
+    /** Why the server just said no, from its last answer. */
+    private fun reason(action: String, path: String): RemoteException {
         val reply = ftp.replyString?.trim().orEmpty()
         val code = ftp.replyCode
-        throw RemoteException(
+        return RemoteException(
             when {
                 code == 550 && action == "open" -> "“$path” doesn't exist on the server, or can't be opened."
                 code == 550 || code == 553 || code == 532 -> "The server doesn't allow KultrDL to $action “$path” ($reply)."

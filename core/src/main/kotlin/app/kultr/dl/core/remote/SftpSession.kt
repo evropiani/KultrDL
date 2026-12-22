@@ -8,6 +8,7 @@ import com.jcraft.jsch.JSchAlgoNegoFailException
 import com.jcraft.jsch.JSchChangedHostKeyException
 import com.jcraft.jsch.JSchException
 import com.jcraft.jsch.Session
+import com.jcraft.jsch.SftpATTRS
 import com.jcraft.jsch.SftpException
 import com.jcraft.jsch.UIKeyboardInteractive
 import com.jcraft.jsch.UserInfo
@@ -56,12 +57,47 @@ internal class SftpSession private constructor(
         val target = RemotePath.resolve(home, path)
         val partial = "$target.part"
         val counting = CountingInputStream(input, progress, stop = { closed })
-        sftp("write", target) { channel.put(counting, partial, ChannelSftp.OVERWRITE) }
-        counting.finish()
-        // SFTP v3 can't rename over a file, so the old one goes first.
-        runCatching { channel.rm(target) }
-        sftp("rename", target) { channel.rename(partial, target) }
+        var done = false
+        try {
+            sftp("write", target) { channel.put(counting, partial, ChannelSftp.OVERWRITE) }
+            counting.finish()
+            checkComplete(counting.count, stat(partial)?.size)
+            // OpenSSH renames over a file; plain SFTP v3 doesn't.
+            var refused: SftpException? = null
+            swapIn(
+                partial,
+                target,
+                rename = { from, to ->
+                    try {
+                        channel.rename(from, to)
+                        true
+                    } catch (e: SftpException) {
+                        refused = e
+                        false
+                    }
+                },
+                exists = { stat(it) != null },
+                delete = { path -> runCatching { channel.rm(path) } },
+            ) { throw explain(refused ?: SftpException(ChannelSftp.SSH_FX_FAILURE, "refused"), "rename", target) }
+            done = true
+        } finally {
+            // Half a file is of no use to anyone; the connection may be gone, though.
+            if (!done && !closed) runCatching { removeAfterFailure(partial) }
+        }
     }
+
+    /** Over a channel of its own: after an upload that was cut off, the server's answers on this one are out of step. */
+    private fun removeAfterFailure(path: String) {
+        val other = session.openChannel("sftp") as ChannelSftp
+        try {
+            other.connect(session.timeout)
+            other.rm(path)
+        } finally {
+            other.disconnect()
+        }
+    }
+
+    private fun stat(path: String): SftpATTRS? = runCatching { channel.stat(path) }.getOrNull()
 
     override fun delete(path: String) = sftp("delete", path) { channel.rm(RemotePath.resolve(home, path)) }
 

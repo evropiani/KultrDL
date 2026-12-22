@@ -13,6 +13,7 @@ import android.provider.OpenableColumns
 import androidx.annotation.RequiresApi
 import androidx.core.content.ContextCompat
 import java.io.File
+import java.io.FileNotFoundException
 import java.io.IOException
 import java.io.InputStream
 
@@ -76,14 +77,19 @@ class MediaSaver(private val context: Context) {
         }
     }.getOrDefault(false)
 
-    fun exists(uri: String): Boolean = runCatching {
+    /** False only when the file is certainly gone, not when Android just wouldn't open it this time. */
+    fun exists(uri: String): Boolean = try {
         val parsed = Uri.parse(uri)
         when (parsed.scheme) {
             "file" -> parsed.path?.let { File(it).exists() } ?: false
             "content" -> context.contentResolver.openFileDescriptor(parsed, "r")?.use { true } ?: false
             else -> false
         }
-    }.getOrDefault(false)
+    } catch (_: FileNotFoundException) {
+        false
+    } catch (_: Exception) {
+        true
+    }
 
     /** The name and size of a saved download, or null when it's gone. */
     fun describe(uri: String): Info? = runCatching {

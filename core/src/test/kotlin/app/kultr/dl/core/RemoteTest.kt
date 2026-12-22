@@ -8,6 +8,10 @@ import app.kultr.dl.core.remote.RemoteException
 import app.kultr.dl.core.remote.RemotePath
 import app.kultr.dl.core.remote.RemoteSession
 import app.kultr.dl.core.remote.UntrustedServerException
+import app.kultr.dl.core.remote.checkComplete
+import app.kultr.dl.core.remote.swapIn
+import java.io.IOException
+import java.io.InputStream
 import java.io.File
 import java.net.ServerSocket
 import java.util.concurrent.TimeUnit
@@ -64,6 +68,55 @@ class RemotePathTest {
     }
 }
 
+/** Replacing a file on servers that do and don't rename over an existing one, and on one that fails halfway. */
+class SwapInTest {
+    private class Server(val overwrites: Boolean, val refuse: (from: String, to: String) -> Boolean = { _, _ -> false }) {
+        val files = mutableMapOf("/a.mp3" to "old", "/a.mp3.part" to "new")
+
+        fun swap() = swapIn(
+            "/a.mp3.part",
+            "/a.mp3",
+            rename = { from, to ->
+                if (refuse(from, to) || from !in files || (to in files && !overwrites)) {
+                    false
+                } else {
+                    files[to] = files.remove(from)!!
+                    true
+                }
+            },
+            exists = { it in files },
+            delete = { files.remove(it) },
+        ) { throw RemoteException("refused") }
+    }
+
+    @Test
+    fun replacesInOneStepWhereTheServerCan() {
+        val s = Server(overwrites = true).apply { swap() }
+        assertEquals(mapOf("/a.mp3" to "new"), s.files)
+    }
+
+    @Test
+    fun movesTheOldFileAsideWhereItCannot() {
+        val s = Server(overwrites = false).apply { files["/a.mp3.old"] = "left over" }
+        s.swap()
+        assertEquals(mapOf("/a.mp3" to "new"), s.files)
+    }
+
+    @Test
+    fun keepsTheOldFileWhenTheNewOneCannotTakeItsPlace() {
+        val s = Server(overwrites = false, refuse = { from, _ -> from.endsWith(".part") })
+        assertFailsWith<RemoteException> { s.swap() }
+        assertEquals("old", s.files["/a.mp3"])
+    }
+
+    @Test
+    fun aShortUploadIsRefused() {
+        checkComplete(5, 5)
+        checkComplete(5, null)
+        assertContains(assertFailsWith<RemoteException> { checkComplete(5, 3) }.message!!, "3 of 5")
+    }
+}
+
 /** Every protocol against a real server in the test JVM: SFTP (Apache MINA SSHD), FTP and FTPS (Apache FtpServer). */
 class RemoteServersTest {
     @get:Rule val tmp = TemporaryFolder()
@@ -91,6 +144,25 @@ class RemoteServersTest {
         server.start()
         ssh = server
         return server.port
+    }
+
+    /** Music whose source gives up halfway through. */
+    private class CutOff(text: String) : InputStream() {
+        private val inner = text.byteInputStream()
+        private var left = text.length / 2
+        override fun read(): Int = if (left-- > 0) inner.read() else throw IOException("gone")
+        override fun read(b: ByteArray, off: Int, len: Int): Int {
+            if (left <= 0) throw IOException("gone")
+            return inner.read(b, off, minOf(len, left)).also { left -= it }
+        }
+    }
+
+    /** An upload that is cut off on the way leaves the old file as it was, and nothing half finished. */
+    private fun survivesACutOffUpload(connection: Connection) {
+        Remote.use(connection) { it.upload("whole".byteInputStream(), "/cut/song.mp3".also { _ -> it.makeDirectories("/cut") }) }
+        Remote.use(connection) { s -> assertFailsWith<IOException> { s.upload(CutOff("third".repeat(50_000)), "/cut/song.mp3") } }
+        Remote.use(connection) { s -> assertEquals(listOf("song.mp3"), s.list("/cut").map { it.name }) }
+        assertEquals("whole", File(root(), "cut/song.mp3").readText())
     }
 
     private fun exercise(s: RemoteSession, base: String) {
@@ -121,6 +193,7 @@ class RemoteServersTest {
             assertNotNull(s.newPin)
         }
         assertTrue(pin.startsWith("SHA256:"))
+        survivesACutOffUpload(connection)
         Remote.use(connection.copy(pin = pin)) { assertNull(it.newPin) }
         val changed = assertFailsWith<UntrustedServerException> { Remote.open(connection.copy(pin = "SHA256:someoneelse")) }
         assertEquals(UntrustedServerException.Reason.KEY_CHANGED, changed.reason)
@@ -216,6 +289,7 @@ class RemoteServersTest {
             assertNull(s.newPin)
             exercise(s, "/music")
         }
+        survivesACutOffUpload(Connection(Protocol.FTP, "127.0.0.1", port, "kultr", "secret", timeoutMs = 10_000))
         val wrong = assertFailsWith<RemoteException> { Remote.open(Connection(Protocol.FTP, "127.0.0.1", port, "kultr", "nope", timeoutMs = 10_000)) }
         assertContains(wrong.message!!, "didn't accept")
     }
