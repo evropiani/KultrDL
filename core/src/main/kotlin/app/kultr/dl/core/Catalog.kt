@@ -51,7 +51,9 @@ class Catalog(
     private val web = WebPage(http)
     private val http = http
 
-    suspend fun search(source: Source, query: String): SearchResults = coroutineScope {
+    suspend fun search(source: Source, query: String): SearchResults = ScreenshotContent.filter(searchAll(source, query))
+
+    private suspend fun searchAll(source: Source, query: String): SearchResults = coroutineScope {
         val q = query.trim()
         when (source) {
             Source.YOUTUBE_MUSIC -> {

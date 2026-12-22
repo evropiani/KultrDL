@@ -91,7 +91,9 @@ class KultrDLActivity : ComponentActivity() {
             Intent.ACTION_VIEW -> intent.dataString
             else -> null
         }
-        val link = text?.let(Links::find)
+        // Debug builds: CI's screenshots ask for a search by its words.
+        val search = if (BuildConfig.DEBUG) intent.getStringExtra(EXTRA_SCREENSHOT_SEARCH) else null
+        val link = search ?: text?.let(Links::find)
         if (link != null) sharedLink = ((sharedLink?.first ?: 0) + 1) to link
     }
 
@@ -109,6 +111,7 @@ class KultrDLActivity : ComponentActivity() {
         const val EXTRA_OPEN_PLAYER = "kultrdl.open_player"
         const val EXTRA_OPEN_DOWNLOADS = "kultrdl.open_downloads"
         const val EXTRA_OPEN_HOME = "kultrdl.open_home"
+        const val EXTRA_SCREENSHOT_SEARCH = "kultrdl.screenshot_search"
         private const val KEY_ASKED_NOTIFICATIONS = "askedNotifications"
     }
 }
