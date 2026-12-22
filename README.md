@@ -11,6 +11,18 @@ glass tab bar and mini player floating over the page, and the round search
 button that grows into the search field. Four app icons to choose from: Cream,
 Ember, Night and Classic.
 
+<p>
+  <img src="docs/screenshots/1-home.jpg" alt="Home" width="19%">
+  <img src="docs/screenshots/2-search.jpg" alt="Search" width="19%">
+  <img src="docs/screenshots/3-player.jpg" alt="The player" width="19%">
+  <img src="docs/screenshots/4-settings.jpg" alt="Download settings" width="19%">
+  <img src="docs/screenshots/5-dark-search.jpg" alt="Search in dark mode" width="19%">
+</p>
+
+The screenshots show only music shared under Creative Commons Attribution
+([credits](docs/screenshots/CREDITS.md)). `.github/workflows/screenshots.yml`
+takes them again when started by hand.
+
 ## Features
 
 - **Search** YouTube Music, YouTube, Spotify, Apple Music, Deezer, SoundCloud or
