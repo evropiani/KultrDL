@@ -77,6 +77,7 @@ fun HomeScreen() {
     val favorites = remember(allFavorites, blocks) { blocks.tracks(allFavorites) }
     val playlists by graph.library.playlistSummaries.collectAsStateWithLifecycle(emptyList())
     val player by graph.player.ui.collectAsStateWithLifecycle()
+    val followed by graph.follows.releases.collectAsStateWithLifecycle()
     val hour = remember { Calendar.getInstance().get(Calendar.HOUR_OF_DAY) }
     val allCharts by produceState<List<Track>>(emptyList()) {
         value = runCatching { graph.catalog.apple.topSongs(25) }.getOrElse { runCatching { graph.catalog.deezer.chart() }.getOrDefault(emptyList()) }
@@ -115,6 +116,9 @@ fun HomeScreen() {
             }
         }
 
+        if (followed.isNotEmpty()) {
+            item(key = "followed") { FollowedReleases(followed) }
+        }
         if (settings.suggestions) {
             item(key = "for-you") { ForYouSection() }
         }

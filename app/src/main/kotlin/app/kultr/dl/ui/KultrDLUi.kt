@@ -71,6 +71,9 @@ import app.kultr.dl.data.db.DownloadState
 import app.kultr.dl.ui.components.AddToPlaylistDialog
 import app.kultr.dl.ui.components.ArtworkBackdropPlain
 import app.kultr.dl.ui.components.DownloadAsDialog
+import app.kultr.dl.ui.components.FollowArtistDialog
+import app.kultr.dl.ui.components.LocalFollowing
+import app.kultr.dl.ui.components.LocalReleaseDownloads
 import app.kultr.dl.ui.components.BlockArtistDialog
 import app.kultr.dl.ui.components.SendToServerDialog
 import app.kultr.dl.ui.components.LocalGlassBackdrop
@@ -79,6 +82,7 @@ import app.kultr.dl.ui.components.rememberGlassBackdrop
 import app.kultr.dl.ui.player.ArtworkBackdrop
 import app.kultr.dl.ui.player.MiniPlayer
 import app.kultr.dl.ui.player.NowPlayingScreen
+import app.kultr.dl.ui.screens.ArtistScreen
 import app.kultr.dl.ui.screens.CollectionScreen
 import app.kultr.dl.ui.screens.DownloadIndicator
 import app.kultr.dl.ui.screens.DownloadsScreen
@@ -159,6 +163,8 @@ fun KultrDLUi(requests: UiRequests) {
     val flags by graph.library.flags.collectAsStateWithLifecycle()
     val blocks by graph.taste.blocks.collectAsStateWithLifecycle()
     val downloadRows by graph.downloads.all.collectAsStateWithLifecycle(emptyList())
+    val following by graph.follows.artists.collectAsStateWithLifecycle()
+    val releaseDownloads by graph.follows.progress.collectAsStateWithLifecycle()
     val liveProgress by graph.downloads.progress.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
     var searchQuery by rememberSaveable { mutableStateOf("") }
@@ -242,6 +248,8 @@ fun KultrDLUi(requests: UiRequests) {
         LocalTrackFlags provides flags,
         LocalDownloadBadges provides badges,
         LocalBlocks provides blocks,
+        LocalFollowing provides following,
+        LocalReleaseDownloads provides releaseDownloads,
     ) {
         // Test tags become resource ids, so the emulator smoke test can find fields.
         Box(Modifier.fillMaxSize().semantics { testTagsAsResourceId = true }) {
@@ -271,6 +279,7 @@ fun KultrDLUi(requests: UiRequests) {
                     composable(Routes.NAVIDROME) { NavidromeScreen() }
                     composable(Routes.BLOCKED) { BlockedArtistsScreen() }
                     composable(Routes.SERVER) { ServerEditorScreen(it.arguments?.getString("id").orEmpty()) }
+                    composable(Routes.ARTIST) { ArtistScreen(it.arguments?.getString("id").orEmpty()) }
                     composable(Routes.COLLECTION) { CollectionScreen(it.arguments?.getString("id").orEmpty()) }
                     composable(
                         Routes.PLAYLIST,
@@ -341,6 +350,7 @@ fun KultrDLUi(requests: UiRequests) {
         dialogs.addToPlaylist?.let { tracks -> AddToPlaylistDialog(tracks, onDismiss = { dialogs.addToPlaylist = null }) }
         dialogs.downloadAs?.let { tracks -> DownloadAsDialog(tracks, onDismiss = { dialogs.downloadAs = null }) }
         dialogs.sendTo?.let { tracks -> SendToServerDialog(tracks, onDismiss = { dialogs.sendTo = null }) }
+        dialogs.follow?.let { track -> FollowArtistDialog(track, onDismiss = { dialogs.follow = null }) }
         dialogs.block?.let { track -> BlockArtistDialog(track, onDismiss = { dialogs.block = null }) }
         // What's new: every version since the one last opened, once.
         val unseen = rememberSaveable { graph.updateLog.unseen().map { it.version } }

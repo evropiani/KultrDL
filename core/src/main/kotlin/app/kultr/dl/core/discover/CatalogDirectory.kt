@@ -5,6 +5,7 @@ import app.kultr.dl.core.model.Track
 import app.kultr.dl.core.sources.AppleMusic
 import app.kultr.dl.core.sources.Deezer
 import app.kultr.dl.core.taste.Credits
+import kotlinx.coroutines.CancellationException
 
 /**
  * Artists through Deezer's public API (discographies with dates and
@@ -19,11 +20,52 @@ class CatalogDirectory(
     override suspend fun find(name: String): ArtistRef? {
         val key = Credits.key(name)
         if (key.isEmpty()) return null
-        if (useDeezer()) {
-            // The same name, and the best-known artist of that name.
-            deezer.searchArtists(name).filter { Credits.key(it.name) == key }.maxByOrNull { it.fans }?.let { return it }
-        }
+        if (useDeezer()) onDeezer(name)?.let { return it }
         return apple.searchArtists(name).firstOrNull { Credits.key(it.name) == key }
+    }
+
+    /** The same name, and the best-known artist of that name. */
+    private suspend fun onDeezer(name: String, gentle: Boolean = false): ArtistRef? {
+        val key = Credits.key(name)
+        return deezer.searchArtists(name, gentle).filter { Credits.key(it.name) == key }.maxByOrNull { it.fans }
+    }
+
+    /**
+     * [find] for hundreds of artists in the background: on one catalogue
+     * only, because Apple Music turns away more than a few requests a minute.
+     */
+    suspend fun findQuietly(name: String): ArtistRef? = when {
+        Credits.key(name).isEmpty() -> null
+        useDeezer() -> onDeezer(name, gentle = true)
+        else -> find(name)
+    }
+
+    /** Artists by that name, best match first, for the user to choose from. */
+    suspend fun searchArtists(name: String): List<ArtistRef> {
+        if (useDeezer()) {
+            val found = try {
+                deezer.searchArtists(name)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                emptyList()
+            }
+            if (found.isNotEmpty()) return found
+        }
+        return apple.searchArtists(name)
+    }
+
+    /**
+     * Everything an artist released, newest first and however long the list
+     * is, for artists the user follows. With Deezer switched off, an artist
+     * followed there is looked up on Apple Music by name.
+     */
+    suspend fun discography(artist: ArtistRef, gentle: Boolean = false): List<Collection> {
+        if (!artist.id.startsWith("deezer:")) return releases(artist)
+        if (useDeezer()) return deezer.discography(artist.id.removePrefix("deezer:"), artist.name, gentle = gentle)
+        val key = Credits.key(artist.name)
+        val same = apple.searchArtists(artist.name).firstOrNull { Credits.key(it.name) == key } ?: return emptyList()
+        return apple.artistAlbums(same.id.removePrefix("apple:"))
     }
 
     override suspend fun releases(artist: ArtistRef): List<Collection> = when {

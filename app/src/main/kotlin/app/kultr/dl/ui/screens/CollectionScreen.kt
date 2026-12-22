@@ -21,9 +21,11 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 import androidx.compose.material.icons.rounded.Autorenew
 import androidx.compose.material.icons.rounded.BookmarkAdd
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CloudDownload
 import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.PersonAdd
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material.icons.rounded.Tune
@@ -43,8 +45,12 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.kultr.dl.core.model.Collection
 import app.kultr.dl.core.model.CollectionKind
+import app.kultr.dl.core.model.Source
+import app.kultr.dl.core.model.Track
+import app.kultr.dl.core.taste.Credits
 import app.kultr.dl.core.util.Format
 import app.kultr.dl.data.describe
+import app.kultr.dl.engine.Follows
 import app.kultr.dl.ui.CollectionCache
 import app.kultr.dl.ui.LocalActions
 import app.kultr.dl.ui.LocalBlocks
@@ -53,6 +59,7 @@ import app.kultr.dl.ui.components.ArtworkFill
 import app.kultr.dl.ui.components.EmptyState
 import app.kultr.dl.ui.components.Eyebrow
 import app.kultr.dl.ui.components.Loading
+import app.kultr.dl.ui.components.LocalFollowing
 import app.kultr.dl.ui.components.Pill
 import app.kultr.dl.ui.components.WideButton
 import app.kultr.dl.ui.components.trackItems
@@ -166,6 +173,14 @@ private fun Actions(c: Collection) {
     ) {
         if (mix != null) Pill("Keep updated", icon = Icons.Rounded.Autorenew, onClick = { actions.followMix(mix) })
         Pill("Download all", icon = Icons.Rounded.Download, onClick = { actions.download(c.tracks) })
+        val by = c.subtitle?.takeIf { c.kind == CollectionKind.ALBUM && it.isNotBlank() && Credits.key(it) != "various artists" }
+        if (by != null) {
+            if (Follows.isFollowing(LocalFollowing.current, by)) {
+                Pill("Following", icon = Icons.Rounded.Check, onClick = { actions.unfollow(by) })
+            } else {
+                Pill("Follow artist", icon = Icons.Rounded.PersonAdd, onClick = { actions.followArtist(Track(id = "", source = Source.WEB, title = "", artist = by)) })
+            }
+        }
         if (actions.canDownloadToNavidrome()) {
             Pill("Download to Navidrome", icon = Icons.Rounded.CloudDownload, onClick = { actions.downloadToNavidrome(c.tracks) })
         }

@@ -43,6 +43,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.kultr.dl.core.discover.ArtistRef
 import app.kultr.dl.core.links.Links
 import app.kultr.dl.core.model.LinkResult
 import app.kultr.dl.core.model.SearchResults
@@ -53,6 +54,7 @@ import app.kultr.dl.data.describe
 import app.kultr.dl.ui.LocalActions
 import app.kultr.dl.ui.LocalBlocks
 import app.kultr.dl.ui.chromePadding
+import app.kultr.dl.ui.components.ArtistCard
 import app.kultr.dl.ui.components.ArtworkFill
 import app.kultr.dl.ui.components.CollectionCard
 import app.kultr.dl.ui.components.EmptyState
@@ -86,6 +88,7 @@ fun SearchScreen(query: String) {
     val isLink = Links.isLink(trimmed)
 
     var results by remember { mutableStateOf(SearchResults()) }
+    var artists by remember { mutableStateOf<List<ArtistRef>>(emptyList()) }
     var link by remember { mutableStateOf<LinkResult?>(null) }
     var loading by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -119,6 +122,24 @@ fun SearchScreen(query: String) {
         }
         loading = false
     }
+
+    // The artists come from Deezer or Apple Music whichever source is chosen, and don't hold the songs up.
+    LaunchedEffect(trimmed) {
+        if (trimmed.length < 2 || isLink) {
+            artists = emptyList()
+            return@LaunchedEffect
+        }
+        delay(450)
+        artists = try {
+            graph.follows.search(trimmed)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.i("KultrDL", "Artists for $trimmed: ${describe(e)}")
+            emptyList()
+        }
+    }
+    val people = artists.filterNot { blocks.blocksArtist(it.name) }
 
     Column(Modifier.fillMaxSize().statusBarsPadding()) {
         Text("Search", style = MaterialTheme.typography.headlineMedium, color = Kultr.colors.ink, modifier = Modifier.padding(start = 16.dp, top = 12.dp))
@@ -171,10 +192,16 @@ fun SearchScreen(query: String) {
                     }
                 }
                 loading -> item(key = "loading") { Loading() }
-                error != null -> item(key = "error") { EmptyState(Icons.Rounded.CloudOff, if (isLink) "Couldn't open that link" else "Search failed", body = error) }
+                error != null -> {
+                    if (!isLink) artistShelf(people)
+                    item(key = "error") { EmptyState(Icons.Rounded.CloudOff, if (isLink) "Couldn't open that link" else "Search failed", body = error) }
+                }
                 link != null -> linkResult(link!!, player.current?.id) { tracks, i -> actions.play(tracks, i) }
-                results.isEmpty -> item(key = "none") { EmptyState(Icons.Rounded.Search, "Nothing matches “$trimmed”", body = "Try another source above.") }
                 else -> {
+                    artistShelf(people)
+                    if (results.isEmpty) {
+                        item(key = "none") { EmptyState(Icons.Rounded.Search, "Nothing matches “$trimmed”", body = "Try another source above.") }
+                    }
                     // Albums by blocked artists are left out (their songs are hidden row by row).
                     val albums = results.collections.filterNot(blocks::blocks)
                     if (albums.isNotEmpty()) {
@@ -192,6 +219,15 @@ fun SearchScreen(query: String) {
                 }
             }
         }
+    }
+}
+
+/** The artists found, on top of the results; they come from a catalogue of their own, so they show when the source failed, too. */
+private fun LazyListScope.artistShelf(artists: List<ArtistRef>) {
+    if (artists.isEmpty()) return
+    item(key = "artists") {
+        SectionHeader("Artists")
+        Shelf(artists, key = { it.id }, cardWidth = 136.dp) { _, artist, modifier -> ArtistCard(artist, modifier) }
     }
 }
 

@@ -15,6 +15,19 @@ object Format {
     /** "1 track", "12 tracks". */
     fun count(n: Int, word: String): String = if (n == 1) "1 $word" else "$n ${word}s"
 
+    /** "950", "12.3K", "4.5M": how many people, short. */
+    fun short(n: Long): String {
+        fun tenths(unit: Long, letter: String): String {
+            val t = n * 10 / unit
+            return if (t >= 1000 || t % 10 == 0L) "${t / 10}$letter" else "${t / 10}.${t % 10}$letter"
+        }
+        return when {
+            n >= 1_000_000 -> tenths(1_000_000, "M")
+            n >= 1000 -> tenths(1000, "K")
+            else -> "${n.coerceAtLeast(0)}"
+        }
+    }
+
     fun bytes(n: Long): String = when {
         n >= 1L shl 30 -> String.format(Locale.ROOT, "%.1f GB", n / (1L shl 30).toDouble())
         n >= 1L shl 20 -> String.format(Locale.ROOT, "%.1f MB", n / (1L shl 20).toDouble())
@@ -41,6 +54,12 @@ object Format {
             days < 60 -> "${days / 7} weeks ago"
             else -> "${d.dayOfMonth} ${d.month.getDisplayName(java.time.format.TextStyle.SHORT, Locale.ENGLISH)} ${d.year}"
         }
+    }
+
+    /** "22 Dec 2026" for a moment in milliseconds. */
+    fun date(at: Long): String {
+        val d = java.time.Instant.ofEpochMilli(at).atZone(java.time.ZoneId.systemDefault()).toLocalDate()
+        return "${d.dayOfMonth} ${d.month.getDisplayName(java.time.format.TextStyle.SHORT, Locale.ENGLISH)} ${d.year}"
     }
 
     /** "just now", "5 min ago", "3 h ago", "2 days ago". */

@@ -198,6 +198,13 @@ tap_last_field() {
   [ $# -ge 4 ] || return 1
   adb shell input tap $(( ($1 + $3) / 2 )) $(( ($2 + $4) / 2 ))
 }
+# Tap the first label (not a text field) whose text is exactly $1.
+tap_label() {
+  set -- $(grep -o "text=\"$1\"[^>]*bounds=\"\[[0-9]*,[0-9]*\]\[[0-9]*,[0-9]*\]\"" "$OUT/ui.xml" | grep 'class="android.widget.TextView"' | head -1 \
+    | grep -o 'bounds="[^"]*"' | grep -o '[0-9]\+' | tr '\n' ' ')
+  [ $# -ge 4 ] || return 1
+  adb shell input tap $(( ($1 + $3) / 2 )) $(( ($2 + $4) / 2 ))
+}
 # Which window has focus (for diagnosis).
 diag_windows() {
   adb shell dumpsys window | grep -E "mCurrentFocus" | head -1 | sed 's/^/      /'
@@ -378,6 +385,47 @@ if [ -n "$played_from" ]; then
     fi
   else
     failures+=("couldn't turn Karousel on")
+  fi
+
+  echo "== Following an artist"
+  # Found in search, followed there, asked about, then a release of theirs downloaded with its button.
+  # (Last of all: the songs it queues are cleared with the app's data below.)
+  if step "open the search" go_tab "Search" &&
+    step "type an artist" eval 'adb shell input text "Daft%sPunk"; sleep 1; wait_screen "^Artists$" 20' &&
+    step "tap Follow" tap_text "Follow"; then
+    for _ in $(seq 1 30); do log_has "Following: asked about" && break; sleep 2; done
+    grep -E "KultrDL.*Following" "$OUT/logcat.txt" | tail -4
+    if log_has "Following: asked about 1 of 1 artists"; then echo "Asked about the artist's releases"; else failures+=("following an artist didn't ask about their releases"); fi
+    screenshot search-artist
+    if step "open the artist" eval 'dump_ui && tap_label "Daft Punk"' && sleep 3; then
+      # Scroll to the first release with a button.
+      for _ in 1 2 3 4 5; do dump_ui && grep -q 'content-desc="Download [^"]*"' "$OUT/ui.xml" && break; sleep 2; swipe_up; done
+      screenshot artist
+      release=$(grep -o 'content-desc="Download [^"]*"' "$OUT/ui.xml" | head -1 | sed 's/^content-desc="//; s/"$//')
+      if step "tap “${release:-Download …}”" eval '[ -n "$release" ] && tap_scrolling tap_attr content-desc "$release"'; then
+        for _ in $(seq 1 30); do log_has "Following: [0-9]+ songs of" && break; sleep 1; done
+        grep -o "Following: [0-9]* songs of.*" "$OUT/logcat.txt" | tail -1
+        log_has "Following: [1-9][0-9]* songs of" || failures+=("the release's songs weren't found")
+        sleep 2
+        dump_ui
+        grep -o 'content-desc="Downloading [^"]*percent"' "$OUT/ui.xml" | head -2
+        grep -q 'content-desc="Downloading [^"]*percent"' "$OUT/ui.xml" || warnings+=("the release's button shows no progress")
+        screenshot artist-downloading
+      else
+        failures+=("no release to download on the artist's page")
+      fi
+    else
+      failures+=("the artist's page didn't open")
+    fi
+    go_tab "Library"
+    if step "open Following" tap_text "Following" && step "see the artist there" wait_screen "^Daft Punk$" 10; then
+      echo "The library lists the artist"
+      screenshot following
+    else
+      failures+=("the library doesn't list the artist followed")
+    fi
+  else
+    failures+=("couldn't follow an artist from the search")
   fi
 fi
 screenshot 9-end

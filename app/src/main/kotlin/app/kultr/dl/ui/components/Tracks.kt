@@ -29,6 +29,8 @@ import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.PersonAdd
+import androidx.compose.material.icons.rounded.PersonRemove
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Share
@@ -57,6 +59,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.kultr.dl.core.model.Track
+import app.kultr.dl.core.taste.Credits
 import app.kultr.dl.core.util.Format
 import app.kultr.dl.data.db.DownloadState
 import app.kultr.dl.ui.LocalActions
@@ -203,6 +206,12 @@ fun TrackMenu(track: Track, expanded: Boolean, onDismiss: () -> Unit, extraActio
         }
         if (track.needsMatch) {
             MenuItem("Find another recording", Icons.Rounded.Refresh, onDismiss) { actions.rematch(track) }
+        }
+        when (followChoice(track)) {
+            FollowChoice.NONE -> Unit
+            FollowChoice.UNFOLLOW -> MenuItem("Unfollow artist", Icons.Rounded.PersonRemove, onDismiss) { actions.unfollow(Credits.people(track.artist, track.title).first()) }
+            FollowChoice.FOLLOW -> MenuItem("Follow artist", Icons.Rounded.PersonAdd, onDismiss) { actions.followArtist(track) }
+            FollowChoice.PICK -> MenuItem("Follow artist…", Icons.Rounded.PersonAdd, onDismiss) { actions.followArtist(track) }
         }
         MenuItem("Block artist…", Icons.Rounded.Block, onDismiss) { actions.blockArtist(track) }
         HorizontalDivider()

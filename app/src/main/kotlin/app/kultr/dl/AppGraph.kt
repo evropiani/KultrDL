@@ -13,6 +13,7 @@ import app.kultr.dl.data.SettingsRepository
 import app.kultr.dl.data.db.KultrDLDatabase
 import app.kultr.dl.engine.BandcampWeb
 import app.kultr.dl.engine.Downloads
+import app.kultr.dl.engine.Follows
 import app.kultr.dl.engine.MediaSaver
 import app.kultr.dl.engine.PhoneMusic
 import app.kultr.dl.engine.Recommender
@@ -76,9 +77,12 @@ class AppGraph(val app: Application) {
     val saver = MediaSaver(app)
     val youtubeCheck = YouTubeCheck(ytDlp, okHttp, settings)
     val downloads = Downloads(app, db.downloads(), library, settings, servers, resolver, ytDlp, saver, okHttp, scope)
+    val follows = Follows(app, catalog, library, settings, taste, downloads, messages, scope)
     val phone = PhoneMusic(app)
-    val recommender = Recommender(app, library, db.owned(), settings, taste, navidrome, catalog, phone, http, scope).also { r ->
+    val recommender = Recommender(app, library, db.owned(), settings, taste, navidrome, catalog, phone, http, follows, scope).also { r ->
+        follows.recommender = r
         downloads.afterSent = { r.afterUploads(it) }
+        downloads.onSent = follows::noteSent
     }
     val player = PlayerConnection(app, library, settings, CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate))
 }

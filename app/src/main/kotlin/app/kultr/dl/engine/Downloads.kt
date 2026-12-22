@@ -87,6 +87,9 @@ class Downloads(
     /** Told which server folders received files once the queue is empty (to have Navidrome rescan). */
     var afterSent: (suspend (Set<Destination>) -> Unit)? = null
 
+    /** Told about every track that reached a server. */
+    var onSent: ((String) -> Unit)? = null
+
     suspend fun enqueue(
         tracks: List<Track>,
         preset: DownloadPreset = settings.settings.value.download,
@@ -225,6 +228,7 @@ class Downloads(
                 }
                 if (dao.get(row.trackId)?.downloadState == DownloadState.CANCELLED) continue
                 dao.setState(row.trackId, DownloadState.DONE.name, 1f, note)
+                if (note != null) onSent?.invoke(row.trackId)
                 if (note != null) row.destination?.let { runCatching { LenientJson.decodeFromString(Destination.serializer(), it) }.getOrNull() }?.let(sentTo::add)
                 done++
                 onDone()

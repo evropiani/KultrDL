@@ -27,8 +27,8 @@ class Deezer(private val http: Http) {
     private val recent = ArrayDeque<Long>()
     private var genreNames: Map<Long, String>? = null
 
-    suspend fun searchArtists(name: String): List<ArtistRef> =
-        get("search/artist?q=${enc(name)}&limit=8").at("data").list.mapNotNull { parseArtist(it) }
+    suspend fun searchArtists(name: String, gentle: Boolean = false): List<ArtistRef> =
+        get("search/artist?q=${enc(name)}&limit=8", gentle).at("data").list.mapNotNull { parseArtist(it) }
 
     /** An artist's albums, EPs and singles, newest first. */
     suspend fun artistAlbums(artistId: String, artistName: String): List<Collection> {
@@ -36,6 +36,21 @@ class Deezer(private val http: Http) {
         return get("artist/$artistId/albums?limit=100").at("data").list
             .mapNotNull { parseArtistAlbum(it, artistName, names) }
             .sortedByDescending { it.releaseDate.orEmpty() }
+    }
+
+    /** The whole discography, page by page: Deezer doesn't promise that the newest are on the first one. */
+    suspend fun discography(artistId: String, artistName: String, most: Int = 500, gentle: Boolean = false): List<Collection> {
+        val names = genres()
+        val albums = mutableListOf<Collection>()
+        var index = 0
+        while (index < most) {
+            val page = get("artist/$artistId/albums?limit=100&index=$index", gentle)
+            val rows = page.at("data").list
+            rows.mapNotNullTo(albums) { parseArtistAlbum(it, artistName, names) }
+            index += 100
+            if (rows.isEmpty() || index >= (page.at("total").long ?: 0)) break
+        }
+        return albums.distinctBy { it.id }.sortedByDescending { it.releaseDate.orEmpty() }
     }
 
     /** The same albums, most loved (by Deezer fans) first; albums only. */
@@ -58,6 +73,7 @@ class Deezer(private val http: Http) {
     private suspend fun genres(): Map<Long, String> = genreNames ?: runCatching {
         get("genre").at("data").list.mapNotNull { g -> g.at("id").long?.let { id -> g.at("name").str?.let { id to it } } }.toMap()
     }.getOrDefault(emptyMap()).also { if (it.isNotEmpty()) genreNames = it }
+
     suspend fun searchTracks(query: String): List<Track> =
         get("search?q=${enc(query)}&limit=30").at("data").list.mapNotNull { parseTrack(it, null) }
 
@@ -72,8 +88,9 @@ class Deezer(private val http: Http) {
 
     suspend fun chart(): List<Track> = get("chart/0/tracks?limit=30").at("data").list.mapNotNull { parseTrack(it, null) }
 
-    private suspend fun get(path: String): JsonElement {
-        throttle()
+    /** [gentle]: work in the background, which leaves room for what the user is waiting for. */
+    private suspend fun get(path: String, gentle: Boolean = false): JsonElement {
+        throttle(if (gentle) MAX_GENTLE else MAX_IN_WINDOW)
         var json = parseJson(http.get("https://api.deezer.com/$path"))
         // Error 4 is Deezer's "too many requests": wait and ask once more.
         if (json.at("error").at("code").long == 4L) {
@@ -85,23 +102,26 @@ class Deezer(private val http: Http) {
     }
 
     /** Deezer allows 50 requests in 5 seconds; stay well under that. */
-    private suspend fun throttle() {
-        pace.withLock {
-            while (true) {
+    private suspend fun throttle(most: Int) {
+        while (true) {
+            // Waits outside the lock, so that a background request doesn't hold up one the user waits for.
+            val wait = pace.withLock {
                 val now = System.currentTimeMillis()
                 while (recent.isNotEmpty() && now - recent.first() > WINDOW_MS) recent.removeFirst()
-                if (recent.size < MAX_IN_WINDOW) {
+                if (recent.size < most) {
                     recent.addLast(now)
                     return
                 }
-                delay(WINDOW_MS - (now - recent.first()) + 10)
+                WINDOW_MS - (now - recent.first()) + 10
             }
+            delay(wait)
         }
     }
 
     companion object {
         private const val WINDOW_MS = 5_000L
         private const val MAX_IN_WINDOW = 35
+        private const val MAX_GENTLE = 25
 
         private fun enc(s: String) = URLEncoder.encode(s, "UTF-8")
 

@@ -417,6 +417,7 @@ private fun BackupSettings(s: Settings) {
                 .copy(
                     servers = graph.servers.servers.value.map { it.withoutSecrets() },
                     taste = graph.taste.data.value,
+                    following = graph.follows.forBackup.ifEmpty { null },
                     navidrome = graph.navidrome.config.value.takeIf { it.configured }?.withoutSecrets(),
                 )
             withContext(Dispatchers.IO) {
@@ -434,6 +435,7 @@ private fun BackupSettings(s: Settings) {
             val count = graph.library.restore(file)
             val servers = graph.servers.restore(file.servers)
             file.taste?.let(graph.taste::restore)
+            file.following?.let(graph.follows::restore)
             file.navidrome?.let { nav -> if (!graph.navidrome.config.value.configured) graph.navidrome.update { nav.copy(lastSyncAt = 0) } }
             file.settings?.let { restored ->
                 graph.settings.update { restored.copy(spotifyClientSecret = it.spotifyClientSecret, lastFmApiKey = it.lastFmApiKey) }
@@ -445,7 +447,7 @@ private fun BackupSettings(s: Settings) {
             )
         }
     }
-    SettingRow("Back up library", hint = "Favourites, saved tracks, playlists, history, settings and servers (without passwords), as one file.", onClick = { export.launch("KultrDL-backup.json") })
+    SettingRow("Back up library", hint = "Favourites, saved tracks, playlists, artists you follow, history, settings and servers (without passwords), as one file.", onClick = { export.launch("KultrDL-backup.json") })
     SettingRow("Restore a backup", hint = "Adds to what's here; nothing is removed.", onClick = { restore.launch(arrayOf("application/json", "text/plain", "*/*")) })
     SettingRow("Clear listening history", onClick = { confirmHistory = true })
     SettingRow("Clear recent searches", onClick = { actions.launch { graph.library.clearSearches() } })

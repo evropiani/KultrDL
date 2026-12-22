@@ -46,6 +46,8 @@ data class Mix(
 data class Feed(
     val builtAt: Long = 0,
     val releases: List<Pick> = emptyList(),
+    /** New releases by artists like the user's. */
+    val similarReleases: List<Pick> = emptyList(),
     val mixes: List<Mix> = emptyList(),
     val albums: List<Pick> = emptyList(),
     val missing: List<Pick> = emptyList(),
@@ -55,11 +57,12 @@ data class Feed(
     /** Nothing could be fetched; only suggestions from what is on the phone. */
     val offline: Boolean = false,
 ) {
-    val isEmpty: Boolean get() = releases.isEmpty() && mixes.isEmpty() && albums.isEmpty() && missing.isEmpty() && rediscover.isEmpty()
+    val isEmpty: Boolean get() = releases.isEmpty() && similarReleases.isEmpty() && mixes.isEmpty() && albums.isEmpty() && missing.isEmpty() && rediscover.isEmpty()
 
     /** The same feed with anything now blocked or dismissed left out. */
     fun filtered(rules: Rules): Feed = copy(
         releases = releases.filter { rules.allows(it) },
+        similarReleases = similarReleases.filter { rules.allows(it) },
         albums = albums.filter { rules.allows(it) },
         missing = missing.filter { rules.allows(it) },
         mixes = mixes.map { m -> m.copy(tracks = m.tracks.filter(rules::allows)) }.filter { it.tracks.isNotEmpty() },

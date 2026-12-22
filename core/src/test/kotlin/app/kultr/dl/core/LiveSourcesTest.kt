@@ -2,8 +2,11 @@ package app.kultr.dl.core
 
 import app.kultr.dl.core.discover.CatalogDirectory
 import app.kultr.dl.core.discover.Discovery
+import app.kultr.dl.core.discover.FollowedArtist
+import app.kultr.dl.core.discover.Following
 import app.kultr.dl.core.discover.Owned
 import app.kultr.dl.core.discover.Played
+import app.kultr.dl.core.discover.ReleaseScout
 import app.kultr.dl.core.discover.Rules
 import app.kultr.dl.core.model.Source
 import app.kultr.dl.core.model.Track
@@ -12,9 +15,13 @@ import app.kultr.dl.core.sources.AppleMusic
 import app.kultr.dl.core.sources.Deezer
 import app.kultr.dl.core.sources.ListenBrainz
 import app.kultr.dl.core.sources.YouTubeMusic
+import app.kultr.dl.core.taste.ArtistScore
+import app.kultr.dl.core.taste.Credits
 import app.kultr.dl.core.taste.Signal
 import app.kultr.dl.core.taste.Taste
+import app.kultr.dl.core.util.Format
 import java.util.concurrent.TimeUnit
+import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 import kotlinx.coroutines.runBlocking
 import okhttp3.OkHttpClient
@@ -49,6 +56,29 @@ class LiveSourcesTest {
         val appleAlbums = apple.artistAlbums(appleArtist.id.removePrefix("apple:"))
         println("Apple releases: ${appleAlbums.take(5).map { "${it.title} (${it.recordType}, ${it.releaseDate}, ${it.genre})" }}")
         assertTrue(appleAlbums.isNotEmpty())
+    }
+
+    @Test
+    fun followingArtists(): Unit = runBlocking {
+        val directory = CatalogDirectory(deezer, apple)
+        for (query in listOf("daft pu", "taylor swift", "daft punk one more time")) {
+            println("Artists for \"$query\": ${Following.matching(directory.searchArtists(query), query).map { "${it.name} (${Format.short(it.fans)})" }}")
+        }
+        val names = listOf("Taylor Swift", "Drake", "Bad Bunny", "David Guetta", "Armin van Buuren", "Kevin MacLeod")
+        val now = System.currentTimeMillis()
+        val artists = names.mapNotNull { directory.find(it) }.map { FollowedArtist(it, now) }
+        assertEquals(names.size, artists.size)
+        val checked = Following.check(artists, now, log = { println("  · $it") }) { directory.discography(it) }
+        assertEquals(artists.size, checked.size)
+        val new = Following.newReleases(artists, checked, windowDays = 90)
+        println("New by ${artists.size} artists followed in 90 days: ${new.map { "${it.artist} – ${it.collection.title} (${it.reason}, ${it.collection.releaseDate})" }}")
+        assertTrue(new.isNotEmpty())
+
+        val some = listOf("Justice", "Air", "Nobody Has This Name 123").mapIndexed { i, n -> ArtistScore(Credits.key(n), n, 9.0 - i, emptyList()) }
+        val answer = ReleaseScout.ask(some, emptyMap(), now, find = { directory.findQuietly(it) }, releases = { directory.discography(it, gentle = true) })
+        println("Scout: ${answer.refs.values.map { it.name }}, unknown ${answer.unknown}, recent ${answer.checked.mapValues { (_, c) -> c.releases.map { it.title } }}")
+        assertEquals(2, answer.checked.size)
+        assertEquals(1, answer.unknown.size)
     }
 
     @Test

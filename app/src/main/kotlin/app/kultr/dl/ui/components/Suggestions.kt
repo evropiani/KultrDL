@@ -17,6 +17,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Block
 import androidx.compose.material.icons.rounded.CloudDownload
 import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.PersonAdd
+import androidx.compose.material.icons.rounded.PersonRemove
 import androidx.compose.material.icons.rounded.ThumbDown
 import androidx.compose.material.icons.rounded.ThumbUp
 import androidx.compose.material3.AlertDialog
@@ -69,8 +71,15 @@ fun SuggestionMenu(
     DropdownMenu(expanded = expanded, onDismissRequest = onDismiss) {
         Item("More like this", Icons.Rounded.ThumbUp, onDismiss) { actions.like(key, artist, label) }
         Item("Not interested", Icons.Rounded.ThumbDown, onDismiss) { actions.dismiss(key, artist, label) }
+        val named = Track(id = "", source = Source.WEB, title = "", artist = artist)
+        when (followChoice(named)) {
+            FollowChoice.NONE -> Unit
+            FollowChoice.UNFOLLOW -> Item("Unfollow artist", Icons.Rounded.PersonRemove, onDismiss) { actions.unfollow(artist) }
+            FollowChoice.FOLLOW -> Item("Follow artist", Icons.Rounded.PersonAdd, onDismiss) { actions.followArtist(named) }
+            FollowChoice.PICK -> Item("Follow artist…", Icons.Rounded.PersonAdd, onDismiss) { actions.followArtist(named) }
+        }
         Item("Never this artist…", Icons.Rounded.Block, onDismiss) {
-            actions.blockArtist(Track(id = "", source = Source.WEB, title = "", artist = artist))
+            actions.blockArtist(named)
         }
         if (tracks != null) {
             HorizontalDivider()
@@ -94,16 +103,19 @@ private fun Item(label: String, icon: ImageVector, onDismiss: () -> Unit, action
     )
 }
 
-/** An album or single suggested: cover, title, artist and why (or when it came out). Long-press for more. */
+/** An album or single suggested: cover, title, artist and why (or when it came out). Long-press for more; [download] puts a button for it on the cover. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun PickCard(pick: Pick, onClick: () -> Unit, modifier: Modifier = Modifier, showDate: Boolean = false) {
+fun PickCard(pick: Pick, onClick: () -> Unit, modifier: Modifier = Modifier, showDate: Boolean = false, download: Boolean = false) {
     val actions = LocalActions.current
     var menu by remember { mutableStateOf(false) }
     val c = pick.collection
     Box(modifier) {
         Column(Modifier.combinedClickable(onClick = onClick, onLongClick = { menu = true }).padding(6.dp)) {
-            ArtworkFill(c.artworkUrl, Modifier.fillMaxWidth().aspectRatio(1f), label = c.title)
+            Box {
+                ArtworkFill(c.artworkUrl, Modifier.fillMaxWidth().aspectRatio(1f), label = c.title)
+                if (download) ReleaseDownloadButton(pick.page(), Modifier.align(Alignment.BottomEnd), onCover = true)
+            }
             Spacer(Modifier.height(8.dp))
             Text(c.title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = Kultr.colors.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(pick.artist, style = MaterialTheme.typography.bodySmall, color = Kultr.colors.ink2, maxLines = 1, overflow = TextOverflow.Ellipsis)

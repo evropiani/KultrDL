@@ -68,6 +68,9 @@ class KultrDLActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         KultrDLApp.graph.player.connect()
+        // KultrDL often stays open for days, with Home on screen: look again on coming back to it.
+        KultrDLApp.graph.follows.checkIfStale()
+        KultrDLApp.graph.recommender.refreshIfStale()
     }
 
     override fun onStop() {

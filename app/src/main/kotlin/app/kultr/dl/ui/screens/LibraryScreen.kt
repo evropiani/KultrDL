@@ -63,6 +63,7 @@ enum class LibraryTab(val label: String) {
     FAVOURITES("Favourites"),
     SAVED("Saved"),
     PLAYLISTS("Playlists"),
+    FOLLOWING("Following"),
     DOWNLOADED("Downloaded"),
     HISTORY("History"),
 }
@@ -93,6 +94,7 @@ fun LibraryScreen(initialTab: LibraryTab) {
                 LibraryTab.FAVOURITES -> FavouritesTab()
                 LibraryTab.SAVED -> SavedTab()
                 LibraryTab.PLAYLISTS -> PlaylistsTab()
+                LibraryTab.FOLLOWING -> FollowingTab()
                 LibraryTab.DOWNLOADED -> DownloadedTab()
                 LibraryTab.HISTORY -> HistoryTab()
             }

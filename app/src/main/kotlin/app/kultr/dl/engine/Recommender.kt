@@ -22,6 +22,7 @@ import app.kultr.dl.KultrDLApp
 import app.kultr.dl.KultrDLActivity
 import app.kultr.dl.R
 import app.kultr.dl.core.Catalog
+import app.kultr.dl.core.ScreenshotContent
 import app.kultr.dl.core.discover.ArtistIdCache
 import app.kultr.dl.core.discover.ArtistRef
 import app.kultr.dl.core.discover.CatalogDirectory
@@ -33,6 +34,8 @@ import app.kultr.dl.core.discover.Mix
 import app.kultr.dl.core.discover.Owned
 import app.kultr.dl.core.discover.Pick
 import app.kultr.dl.core.discover.Played
+import app.kultr.dl.core.discover.ReleaseCheck
+import app.kultr.dl.core.discover.ReleaseScout
 import app.kultr.dl.core.discover.Rules
 import app.kultr.dl.core.discover.SimilarNames
 import app.kultr.dl.core.model.Source
@@ -45,6 +48,7 @@ import app.kultr.dl.core.sources.YouTubeMusic
 import app.kultr.dl.core.taste.Credits
 import app.kultr.dl.core.taste.Signal
 import app.kultr.dl.core.taste.Taste
+import app.kultr.dl.core.taste.TasteProfile
 import app.kultr.dl.core.util.LenientJson
 import app.kultr.dl.data.Destination
 import app.kultr.dl.data.Library
@@ -60,6 +64,7 @@ import app.kultr.dl.data.db.Owner
 import app.kultr.dl.data.describe
 import java.io.File
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.ln
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -92,6 +97,7 @@ class Recommender(
     private val catalog: Catalog,
     private val phone: PhoneMusic,
     private val http: Http,
+    private val follows: Follows,
     private val scope: CoroutineScope,
 ) {
     sealed interface Status {
@@ -104,7 +110,7 @@ class Recommender(
     private val feedFile = File(dir, "feed.json")
     private val cacheFile = File(dir, "cache.json")
     private val mutex = Mutex()
-    private var cache: CacheData = readCache()
+    @Volatile private var cache: CacheData = readCache()
 
     private val raw = MutableStateFlow(readFeed())
     private val state = MutableStateFlow<Status>(Status.Idle)
@@ -122,12 +128,34 @@ class Recommender(
 
     fun rules(s: Settings = settings.settings.value): Rules = Rules(taste.blocks.value, taste.dismissedKeys(), s.excludedGenres)
 
-    /** Rebuild if the feed is more than a day old (on opening the app). */
+    private val catchingUp = AtomicBoolean(false)
+
+    /** Rebuild if the feed is more than a day old (on coming back to the app). */
     fun refreshIfStale() {
         val s = settings.settings.value
         if (!s.suggestions || state.value is Status.Working) return
-        if (System.currentTimeMillis() - (raw.value?.builtAt ?: 0) < 20 * HOUR) return
-        refreshInBackground()
+        val now = System.currentTimeMillis()
+        val stale = now - (raw.value?.builtAt ?: 0) >= 20 * HOUR
+        // The look for new releases was cut short: carry on with the artists left.
+        val unfinished = cache.scoutLeft > 0 && now - cache.scoutedAt > HOUR / 6
+        if (!stale && !unfinished || !catchingUp.compareAndSet(false, true)) return
+        scope.launch {
+            try {
+                if (stale) refresh() else scoutAgain()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "Recommendations failed", e)
+            } finally {
+                catchingUp.set(false)
+            }
+        }
+    }
+
+    /** Artists the user plays a lot and doesn't follow yet, to pick from. */
+    fun artistsToFollow(): List<ArtistRef> {
+        val known = raw.value?.seeds.orEmpty().mapNotNull { cache.artists[Credits.key(it)]?.ref }
+        return ScreenshotContent.filterArtists(known).filter { !taste.blocks.value.blocksArtist(it.name) && !follows.isFollowing(it) }.distinctBy { it.id }
     }
 
     fun refreshInBackground() {
@@ -169,6 +197,58 @@ class Recommender(
             runCatching { syncNavidrome() }.onFailure { Log.w(TAG, "Navidrome sync failed", it) }
         }
 
+        val learned = learn(s, now)
+
+        state.value = Status.Working("Looking for new music")
+        val discovery = Discovery(
+            directory = CatalogDirectory(catalog.deezer, catalog.apple) { settings.settings.value.useDeezer },
+            similarNames = similarSources(s, learned.songs),
+            radio = if (s.useYouTubeRadio) ::radio else null,
+            cache = artistCache,
+            log = { Log.i(TAG, "Recommendations: $it") },
+        )
+        val feed = discovery.build(
+            Discovery.Input(
+                profile = learned.profile,
+                owned = learned.owned,
+                rules = learned.rules,
+                familiar = learned.familiar,
+                discover = s.discoverLevel.toDouble(),
+                releaseWindowDays = s.releaseWindowDays,
+                recent = cache.recent.mapValues { it.value.releases },
+                extraMixes = listenBrainzMixes(s),
+                now = now,
+            ),
+        )
+        val kept = if (feed.offline && raw.value?.let { !it.offline } == true) {
+            // Offline: keep the last full feed, with today's offline mixes and rediscoveries.
+            raw.value!!.copy(rediscover = feed.rediscover, mixes = raw.value!!.mixes.ifEmpty { feed.mixes })
+        } else {
+            feed
+        }
+        raw.value = kept
+        writeFeed(kept)
+        val news = unseen(kept, now).toMutableList()
+        updateFollowedMixes(kept)
+        writeCache()
+        // Then everyone else the user plays. What it finds joins the page as it goes.
+        try {
+            if (!kept.offline) scout(learned, s, kept.seeds, news)
+        } finally {
+            // Also when the system cuts it short: what was found counts as seen by now.
+            tell(news, s, now)
+            writeCache()
+        }
+        state.value = Status.Idle
+        val page = raw.value ?: kept
+        Log.i(TAG, "Recommendations ready: ${page.releases.size} new releases, ${page.mixes.size} mixes, ${page.albums.size} albums, ${page.missing.size} missing${if (fromWorker) " (daily)" else ""}")
+        return page
+    }
+
+    private class Learned(val profile: TasteProfile, val rules: Rules, val owned: Owned, val familiar: List<Played>, val songs: List<OwnedSongEntity>)
+
+    /** What the user likes and has, from everything they did here and elsewhere. */
+    private suspend fun learn(s: Settings, now: Long): Learned {
         state.value = Status.Working("Learning what you like")
         val songs = owned.all().filter { song ->
             when (song.owner) {
@@ -196,41 +276,90 @@ class Recommender(
             .distinctBy { it.track.id }
             .sortedByDescending { it.plays }
             .take(4000)
+        return Learned(profile, rules(s), ownedIndex, familiar, songs)
+    }
 
-        state.value = Status.Working("Looking for new music")
-        val discovery = Discovery(
-            directory = CatalogDirectory(catalog.deezer, catalog.apple) { settings.settings.value.useDeezer },
-            similarNames = similarSources(s, songs),
-            radio = if (s.useYouTubeRadio) ::radio else null,
-            cache = artistCache,
-            log = { Log.i(TAG, "Recommendations: $it") },
-        )
-        val feed = discovery.build(
-            Discovery.Input(
-                profile = profile,
-                owned = ownedIndex,
-                rules = rules(s),
-                familiar = familiar,
-                discover = s.discoverLevel.toDouble(),
-                releaseWindowDays = s.releaseWindowDays,
-                extraMixes = listenBrainzMixes(s),
-                now = now,
-            ),
-        )
-        val kept = if (feed.offline && raw.value?.let { !it.offline } == true) {
-            // Offline: keep the last full feed, with today's offline mixes and rediscoveries.
-            raw.value!!.copy(rediscover = feed.rediscover, mixes = raw.value!!.mixes.ifEmpty { feed.mixes })
-        } else {
-            feed
+    /** Only the look for new releases, when it was cut short earlier in the day. */
+    private suspend fun scoutAgain() = mutex.withLock {
+        withContext(Dispatchers.IO) {
+            try {
+                val s = settings.settings.value
+                val now = System.currentTimeMillis()
+                val news = mutableListOf<Pick>()
+                try {
+                    scout(learn(s, now), s, raw.value?.seeds.orEmpty(), news)
+                } finally {
+                    tell(news, s, now)
+                    writeCache()
+                }
+            } finally {
+                state.value = Status.Idle
+            }
         }
-        raw.value = kept
-        writeFeed(kept)
-        alerts(kept, s, now)
-        updateFollowedMixes(kept)
-        writeCache()
-        state.value = Status.Idle
-        Log.i(TAG, "Recommendations ready: ${kept.releases.size} new releases, ${kept.mixes.size} mixes, ${kept.albums.size} albums, ${kept.missing.size} missing${if (fromWorker) " (daily)" else ""}")
-        return kept
+    }
+
+    /**
+     * New releases by the artists the user plays beyond the few the page
+     * grows from ([seeds]) and the ones they follow: hundreds, each asked
+     * about in turn. What is news is added to [news]. The first time an artist
+     * is asked about, what they have out joins the page without an alert.
+     */
+    private suspend fun scout(learned: Learned, s: Settings, seeds: List<String>, news: MutableList<Pick>) {
+        val now = System.currentTimeMillis()
+        changeCache { c ->
+            c.copy(unknown = c.unknown.filterValues { now - it < 21 * DAY }, recent = c.recent.filterValues { now - it.at < 30 * DAY })
+        }
+        val seedKeys = seeds.map(Credits::key).toSet()
+        // Without Deezer it is Apple Music, which turns away more than a few requests a minute.
+        val most = if (s.useDeezer) ReleaseScout.MOST else 30
+        val artists = learned.profile.artists.asSequence()
+            .filter { it.score > 0 && it.solo && it.key !in seedKeys && it.key !in cache.unknown }
+            .filter { !follows.isFollowing(it.name) && learned.rules.allowsArtist(it.name) }
+            .take(most).toList()
+        val due = ReleaseScout.due(artists, cache.recent.mapValues { it.value.at }, now, most)
+        changeCache { it.copy(scoutLeft = due.size, scoutedAt = now) }
+        if (due.isEmpty()) return
+
+        val directory = CatalogDirectory(catalog.deezer, catalog.apple) { settings.settings.value.useDeezer }
+        var found = 0
+        var asked = 0
+        for (turn in due.chunked(ReleaseScout.BATCH)) {
+            state.value = Status.Working("Looking for new releases by your artists: $asked of ${due.size}")
+            val refs = turn.mapNotNull { a -> artistCache.lookup(a.key)?.getOrNull()?.let { a.key to it } }.toMap()
+            val answer = ReleaseScout.ask(
+                turn,
+                refs,
+                now,
+                log = { Log.i(TAG, "New releases: $it") },
+                find = { directory.findQuietly(it) },
+                releases = { directory.discography(it, gentle = true) },
+            )
+            // Nobody answered: offline, or turned away. The rest have their turn next time.
+            if (answer.checked.isEmpty() && answer.unknown.isEmpty()) break
+            answer.refs.forEach { (key, ref) -> artistCache.store(key, ref) }
+            val lists = turn.mapNotNull { a -> answer.checked[a.key]?.let { a to it.releases } }
+            val picks = Discovery.newReleases(lists, learned.owned, learned.rules, s.releaseWindowDays)
+            asked += turn.size
+            changeCache { c ->
+                val fresh = picks.filter { it.key !in c.seenReleases }
+                news += fresh.filter { Credits.key(it.artist) in c.recent }
+                c.copy(
+                    seenReleases = c.seenReleases + fresh.associate { it.key to now },
+                    unknown = c.unknown + answer.unknown.associateWith { now },
+                    recent = c.recent + answer.checked,
+                    scoutLeft = due.size - asked,
+                )
+            }
+            found += picks.size
+            val page = raw.value
+            if (picks.isNotEmpty() && page != null) {
+                val more = page.copy(releases = ReleaseScout.merge(page.releases, picks))
+                raw.value = more
+                writeFeed(more)
+            }
+            writeCache()
+        }
+        Log.i(TAG, "New releases: asked about $asked of ${due.size} artists beyond the first ${seeds.size}; $found new releases")
     }
 
     /** Everything the user did, as evidence for their taste. */
@@ -273,6 +402,8 @@ class Recommender(
                 .onSuccess { list -> list.forEach { (name, plays) -> out += Signal(name, weight = ln(1.0 + plays) * 1.5) } }
                 .onFailure { Log.w(TAG, "ListenBrainz: ${it.message}") }
         }
+        // Following an artist says as much as "More like this".
+        for (artist in follows.artists.value) out += Signal(artist.name, weight = 5.0)
         for (f in taste.data.value.feedback) {
             out += Signal(f.artist, weight = if (f.verdict == Verdict.LIKE) 5.0 else -1.5, at = f.at)
         }
@@ -345,7 +476,7 @@ class Recommender(
     suspend fun scanPhone(): Int = withContext(Dispatchers.IO) {
         val songs = phone.scan()
         library.replaceOwned(Owner.PHONE.name, songs)
-        cache = cache.copy(phoneScannedAt = System.currentTimeMillis())
+        changeCache { it.copy(phoneScannedAt = System.currentTimeMillis()) }
         writeCache()
         Log.i(TAG, "Phone music: ${songs.size} songs")
         songs.size
@@ -428,23 +559,52 @@ class Recommender(
 
     // -------------------------------------------------------------- alerts --
 
-    private fun alerts(feed: Feed, s: Settings, now: Long) {
-        val fresh = feed.releases.filter { it.key !in cache.seenReleases }
-        val firstRun = cache.seenReleases.isEmpty()
-        cache = cache.copy(seenReleases = (cache.seenReleases + fresh.associate { it.key to now }).filterValues { now - it < 200 * DAY })
-        if (firstRun || fresh.isEmpty() && cache.pending.isEmpty()) return
+    /** The feed's releases not seen before, noted as seen. The first time there is nothing to compare with, so nothing to tell. */
+    private fun unseen(feed: Feed, now: Long): List<Pick> {
+        var fresh = emptyList<Pick>()
+        changeCache { c ->
+            val new = feed.releases.filter { it.key !in c.seenReleases }
+            fresh = if (c.feedSeen == true) new else emptyList()
+            c.copy(seenReleases = (c.seenReleases + new.associate { it.key to now }).filterValues { now - it < 200 * DAY }, feedSeen = true)
+        }
+        return fresh
+    }
+
+    /**
+     * New releases by artists the user follows, from [Follows]. [known] is
+     * everything they have out, so that none of it is told again, by this or
+     * by the suggestions — also what was out when they were followed.
+     */
+    fun announce(releases: List<Pick>, known: List<Pick>) {
+        val now = System.currentTimeMillis()
+        var fresh = emptyList<Pick>()
+        changeCache { c ->
+            fresh = releases.filter { it.key !in c.seenReleases }
+            c.copy(seenReleases = (known + fresh).associate { it.key to now } + c.seenReleases)
+        }
+        tell(fresh, settings.settings.value, now)
+        writeCache()
+    }
+
+    /** As they come, or gathered for the weekly summary. */
+    private fun tell(fresh: List<Pick>, s: Settings, now: Long) {
         val items = fresh.map { Alert(it.key, it.artist, it.collection.title, it.reason) }
         when (s.releaseAlerts) {
             ReleaseAlerts.OFF -> Unit
             ReleaseAlerts.AS_THEY_COME -> if (items.isNotEmpty()) notify(items)
             ReleaseAlerts.WEEKLY -> {
-                val pending = (cache.pending + items).distinctBy { it.key }
-                if (now - cache.lastSummaryAt >= 7 * DAY && pending.isNotEmpty()) {
-                    notify(pending)
-                    cache = cache.copy(pending = emptyList(), lastSummaryAt = now)
-                } else {
-                    cache = cache.copy(pending = pending)
+                var summary = emptyList<Alert>()
+                changeCache { c ->
+                    val pending = (c.pending + items).distinctBy { it.key }
+                    if (now - c.lastSummaryAt >= 7 * DAY && pending.isNotEmpty()) {
+                        summary = pending
+                        c.copy(pending = emptyList(), lastSummaryAt = now)
+                    } else {
+                        summary = emptyList()
+                        c.copy(pending = pending)
+                    }
                 }
+                if (summary.isNotEmpty()) notify(summary)
             }
         }
     }
@@ -463,7 +623,8 @@ class Recommender(
             Intent(context, KultrDLActivity::class.java).putExtra(KultrDLActivity.EXTRA_OPEN_HOME, true).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
-        val title = if (items.size == 1) "New from ${items[0].artist}" else "${items.size} new releases from artists you play"
+        val followed = items.all { follows.isFollowing(it.artist) }
+        val title = if (items.size == 1) "New from ${items[0].artist}" else "${items.size} new releases from artists you ${if (followed) "follow" else "play"}"
         val text = if (items.size == 1) "${items[0].title} · ${items[0].type}" else items.take(3).joinToString(", ") { "${it.artist} – ${it.title}" }
         val notification = NotificationCompat.Builder(context, CHANNEL)
             .setSmallIcon(R.drawable.ic_stat_kultrdl)
@@ -473,7 +634,8 @@ class Recommender(
             .setContentIntent(open)
             .setAutoCancel(true)
             .build()
-        runCatching { NotificationManagerCompat.from(context).notify(NOTIFICATION_ID, notification) }
+        // Two of a kind, so that neither takes the other's place when both have news on the same day.
+        runCatching { NotificationManagerCompat.from(context).notify(if (followed) FOLLOWED_NOTIFICATION_ID else NOTIFICATION_ID, notification) }
         Log.i(TAG, "New releases: $title")
     }
 
@@ -502,6 +664,15 @@ class Recommender(
         val pending: List<Alert> = emptyList(),
         val lastSummaryAt: Long = 0,
         val phoneScannedAt: Long = 0,
+        /** The suggestions' releases were noted once: from then on, what is new to them is told. */
+        val feedSeen: Boolean? = null,
+        /** Recent releases by the artists beyond the page's own, by artist key. */
+        val recent: Map<String, ReleaseCheck> = emptyMap(),
+        /** Artist keys Deezer doesn't know, and when it said so. */
+        val unknown: Map<String, Long> = emptyMap(),
+        /** How many artists were still to be asked about when the last look for new releases stopped. */
+        val scoutLeft: Int = 1,
+        val scoutedAt: Long = 0,
     )
 
     /** Which Deezer/Apple artist a name is: found ones for four months, "not found" for three weeks. */
@@ -513,7 +684,7 @@ class Recommender(
         }
 
         override fun store(key: String, ref: ArtistRef?) {
-            synchronized(this@Recommender) { cache = cache.copy(artists = cache.artists + (key to CachedArtist(ref, System.currentTimeMillis()))) }
+            changeCache { it.copy(artists = it.artists + (key to CachedArtist(ref, System.currentTimeMillis()))) }
         }
     }
 
@@ -522,14 +693,18 @@ class Recommender(
     private fun writeFeed(feed: Feed) = runCatching { feedFile.writeText(LenientJson.encodeToString(Feed.serializer(), feed)) }
 
     private fun readCache(): CacheData = runCatching { LenientJson.decodeFromString(CacheData.serializer(), cacheFile.readText()) }.getOrDefault(CacheData())
+        .let { it.copy(feedSeen = it.feedSeen ?: it.seenReleases.isNotEmpty()) }
 
-    private fun writeCache() = runCatching { cacheFile.writeText(LenientJson.encodeToString(CacheData.serializer(), cache)) }
+    /** The page, the artists followed and Karousel all work with it, on threads of their own. */
+    private fun changeCache(transform: (CacheData) -> CacheData) = synchronized(this) { cache = transform(cache) }
+
+    private fun writeCache() = synchronized(cacheFile) { runCatching { cacheFile.writeText(LenientJson.encodeToString(CacheData.serializer(), cache)) } }
 
     /** Run once a day in the background, within the user's limits. */
     fun schedule() {
         val s = settings.settings.value
         val manager = WorkManager.getInstance(context)
-        if (!s.suggestions) {
+        if (!s.suggestions && follows.isEmpty) {
             manager.cancelUniqueWork(WORK_NAME)
             return
         }
@@ -551,6 +726,7 @@ class Recommender(
         private const val TAG = "KultrDL"
         const val CHANNEL = "releases"
         const val NOTIFICATION_ID = 3001
+        const val FOLLOWED_NOTIFICATION_ID = 3002
         const val WORK_NAME = "kultrdl-discover"
         const val MIX_URL = "kultrdl:mix:"
         private const val HOUR = 3_600_000L
@@ -560,7 +736,10 @@ class Recommender(
 
 class DiscoverWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result = try {
-        KultrDLApp.graph.recommender.refresh(fromWorker = true)
+        val graph = KultrDLApp.graph
+        // The artists followed first: that is a request each, and the rest may be cut short.
+        graph.follows.check()
+        if (graph.settings.settings.value.suggestions) graph.recommender.refresh(fromWorker = true)
         Result.success()
     } catch (e: CancellationException) {
         throw e

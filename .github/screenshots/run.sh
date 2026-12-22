@@ -13,7 +13,7 @@ step() {
   adb shell "run-as $APP rm -f files/kultrdl-shot-done"
   adb shell am broadcast -n "$APP/app.kultr.dl.ScreenshotDriver" --es step "$1" --es arg "'${2:-}'" > /dev/null
   DONE=""
-  for _ in $(seq 1 200); do
+  for _ in $(seq 1 400); do
     DONE=$(adb shell "run-as $APP cat files/kultrdl-shot-done 2>/dev/null" | tr -d '\r')
     [ -n "$DONE" ] && break
     sleep 0.3
@@ -92,5 +92,22 @@ search "Scott Buckley"
 shot dark-search 2
 adb shell am start -n "$ACTIVITY" --ez kultrdl.open_player true > /dev/null
 shot dark-player 6
+
+# Following artists: their new releases on Home and in the library, one downloaded, and an artist's page.
+adb shell cmd uimode night no
+step follow "$ARTISTS"
+step fetch
+adb shell am force-stop "$APP"
+adb shell am start -W -n "$ACTIVITY" > /dev/null
+sleep 5
+step only "$ARTISTS"
+home
+shot followed 6
+tap "See all"
+shot following 4
+tap "Scott Buckley" || tap "Kevin MacLeod"
+shot artist 8
+search "Scott Buckley"
+shot search-artists 2
 
 adb logcat -d -s KultrDLShots:* KultrDL:* AndroidRuntime:E > shots/logcat.txt 2>&1 || true

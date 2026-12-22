@@ -1,5 +1,6 @@
 package app.kultr.dl.core
 
+import app.kultr.dl.core.discover.ArtistRef
 import app.kultr.dl.core.model.SearchResults
 import app.kultr.dl.core.model.Track
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -31,6 +32,8 @@ object ScreenshotContent {
         if (artists == null) return results
         return SearchResults(results.tracks.filter { allows(it.artist) }, results.collections.filter { allows(it.subtitle) })
     }
+
+    fun filterArtists(artists: List<ArtistRef>): List<ArtistRef> = artists.filter { allows(it.name) }
 
     fun filter(tracks: List<Track>): List<Track> =
         if (artists == null) tracks else tracks.filter { allows(it.artist) }

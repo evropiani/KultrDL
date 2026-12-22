@@ -25,6 +25,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -90,10 +91,22 @@ fun ForYouSection() {
 @Composable
 private fun Shelves(feed: Feed) {
     val actions = LocalActions.current
-    if (feed.releases.isNotEmpty()) {
+    // By artists followed, they are in their own section above.
+    val followed by actions.graph.follows.releases.collectAsStateWithLifecycle()
+    val releases = remember(feed.releases, followed) {
+        val above = followed.map { it.key }.toSet()
+        feed.releases.filter { it.key !in above }
+    }
+    if (releases.isNotEmpty()) {
         SectionHeader("New releases", icon = Icons.Rounded.NewReleases)
-        Shelf(feed.releases, key = { it.key }) { _, pick, modifier ->
-            PickCard(pick, onClick = { actions.openCollection(pick.page()) }, modifier = modifier, showDate = true)
+        Shelf(releases, key = { it.key }) { _, pick, modifier ->
+            PickCard(pick, onClick = { actions.openCollection(pick.page()) }, modifier = modifier, showDate = true, download = true)
+        }
+    }
+    if (feed.similarReleases.isNotEmpty()) {
+        SectionHeader("New from similar artists")
+        Shelf(feed.similarReleases, key = { it.key }) { _, pick, modifier ->
+            PickCard(pick, onClick = { actions.openCollection(pick.page()) }, modifier = modifier, showDate = true, download = true)
         }
     }
     if (feed.mixes.isNotEmpty()) {

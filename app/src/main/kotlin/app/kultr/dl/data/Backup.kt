@@ -1,5 +1,6 @@
 package app.kultr.dl.data
 
+import app.kultr.dl.core.discover.FollowedArtist
 import app.kultr.dl.core.model.Track
 import app.kultr.dl.core.util.LenientJson
 import kotlinx.serialization.Serializable
@@ -21,6 +22,8 @@ data class BackupFile(
     val servers: List<SavedServer> = emptyList(),
     /** Blocked artists and answers to suggestions. */
     val taste: TasteData? = null,
+    /** The artists followed, to be told about their new releases. */
+    val following: List<FollowedArtist>? = null,
     /** The Navidrome connection, without its password. */
     val navidrome: NavidromeConfig? = null,
 ) {

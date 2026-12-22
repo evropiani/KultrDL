@@ -10,8 +10,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import app.kultr.dl.AppGraph
+import app.kultr.dl.core.discover.ArtistRef
 import app.kultr.dl.core.model.Collection
 import app.kultr.dl.core.model.Track
+import app.kultr.dl.core.taste.Credits
 import app.kultr.dl.data.Destination
 import app.kultr.dl.data.MessageKind
 import app.kultr.dl.data.db.DownloadState
@@ -36,11 +38,24 @@ object Routes {
     const val NEW = "new"
     const val NAVIDROME = "navidrome"
     const val BLOCKED = "blocked"
+    const val ARTIST = "artist/{id}"
 
     fun library(tab: String? = null) = if (tab == null) "library" else "library?tab=$tab"
     fun server(id: String) = "server/" + Uri.encode(id)
     fun collection(id: String) = "collection/" + Uri.encode(id)
     fun playlist(id: Long) = "playlist/$id"
+    fun artist(id: String) = "artist/" + Uri.encode(id)
+}
+
+/** Artists opened, looked up by id when their page opens. */
+object ArtistCache {
+    private val items = ConcurrentHashMap<String, ArtistRef>()
+
+    fun put(artist: ArtistRef) {
+        items[artist.id] = artist
+    }
+
+    fun get(id: String): ArtistRef? = items[id]
 }
 
 /** Albums and playlists opened from search results, looked up by id when their page opens. */
@@ -61,6 +76,8 @@ class Dialogs {
     var sendTo by mutableStateOf<List<Track>?>(null)
     /** "Block artist…" for this track: who to block among its credits. */
     var block by mutableStateOf<Track?>(null)
+    /** "Follow artist…" for a song or album by several: who they are, to pick from. */
+    var follow by mutableStateOf<Track?>(null)
 }
 
 /** What a download row in the queue looks like to a track list. */
@@ -201,13 +218,14 @@ class AppActions(
     // ------------------------------------------------------------ taste --
 
     fun blockArtist(track: Track) {
-        val people = app.kultr.dl.core.taste.Credits.people(track.artist, track.title)
+        val people = Credits.people(track.artist, track.title)
         if (people.size <= 1) block(people.ifEmpty { listOf(track.artist) }) else dialogs.block = track
     }
 
     fun block(names: List<String>) {
         if (names.isEmpty()) return
         graph.taste.block(names)
+        graph.follows.unfollow(names)
         messages.show(
             (if (names.size == 1) "Blocked ${names[0]}" else "Blocked ${names.joinToString()}") +
                 ". Their songs, and songs they're on, are hidden and skipped.",
@@ -220,6 +238,48 @@ class AppActions(
         graph.taste.unblock(name)
         messages.show("Unblocked $name")
     }
+
+    // -------------------------------------------------------- following --
+
+    fun toggleFollow(artist: ArtistRef) {
+        if (graph.follows.isFollowing(artist)) {
+            graph.follows.unfollow(artist)
+            messages.show("You no longer follow ${artist.name}")
+        } else {
+            graph.follows.follow(artist)
+            messages.show("Following ${artist.name}. New releases show on Home and in Library → Following.", MessageKind.SUCCESS)
+        }
+    }
+
+    fun unfollow(name: String) {
+        graph.follows.unfollow(listOf(name))
+        messages.show("You no longer follow $name")
+    }
+
+    /** "Follow artist" from a song or album: straight away for one artist, otherwise asks which of the credited ones. */
+    fun followArtist(track: Track) {
+        val people = Credits.people(track.artist, track.title)
+        if (people.size > 1) {
+            dialogs.follow = track
+            return
+        }
+        val name = people.firstOrNull() ?: track.artist
+        launch {
+            val artist = graph.follows.find(name)
+            when {
+                artist == null -> messages.error("Neither Deezer nor Apple Music knows $name, so their releases can't be followed.")
+                !graph.follows.isFollowing(artist) -> toggleFollow(artist)
+            }
+        }
+    }
+
+    fun openArtist(artist: ArtistRef) {
+        ArtistCache.put(artist)
+        navigate(Routes.artist(artist.id))
+    }
+
+    /** One tap: finds the releases' songs and downloads them the way Settings → Downloads says. */
+    fun downloadReleases(releases: List<Collection>) = launch { download(graph.follows.songs(releases)) }
 
     /** "More like this" on a suggestion. */
     fun like(key: String, artist: String, label: String) {

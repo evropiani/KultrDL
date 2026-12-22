@@ -3,6 +3,7 @@ package app.kultr.dl.core
 import app.kultr.dl.core.discover.ArtistDirectory
 import app.kultr.dl.core.discover.ArtistRef
 import app.kultr.dl.core.discover.Discovery
+import app.kultr.dl.core.discover.Feed
 import app.kultr.dl.core.discover.Keys
 import app.kultr.dl.core.discover.Owned
 import app.kultr.dl.core.discover.Played
@@ -15,6 +16,7 @@ import app.kultr.dl.core.taste.ArtistBlocks
 import app.kultr.dl.core.taste.Credits
 import app.kultr.dl.core.taste.Signal
 import app.kultr.dl.core.taste.Taste
+import app.kultr.dl.core.util.LenientJson
 import java.io.IOException
 import java.time.LocalDate
 import kotlin.test.assertEquals
@@ -213,6 +215,9 @@ class DiscoveryTest {
         // New releases: within the last 30 days, newest first; older singles left out.
         assertEquals(listOf("New Thing"), feed.releases.filter { it.artist == "Daft Punk" }.map { it.collection.title })
         assertEquals("Single", feed.releases.first { it.collection.title == "New Thing" }.reason)
+        // By artists like theirs: Drake is similar to Daft Punk, and not among the user's.
+        assertEquals(listOf("Blocked Album"), feed.similarReleases.map { it.collection.title })
+        assertEquals(listOf("Like Daft Punk"), feed.similarReleases.map { it.reason })
         // Missing: albums by artists the user owns, minus the ones they have (Discovery, Cross).
         val missing = feed.missing.map { it.collection.title }
         assertTrue("Homework" in missing, missing.toString())
@@ -242,17 +247,17 @@ class DiscoveryTest {
     @Test
     fun blockedArtistsAndDismissedAlbumsNeverShowUp() = runTest {
         val feed = Discovery(world).build(input(blocks = listOf("Drake"), dismissed = setOf(Keys.album("Justice", "Hyperdrama"))))
-        val everything = feed.releases.map { it.artist } + feed.albums.map { it.artist } + feed.missing.map { it.artist } +
+        val everything = feed.releases.map { it.artist } + feed.similarReleases.map { it.artist } + feed.albums.map { it.artist } + feed.missing.map { it.artist } +
             feed.mixes.flatMap { m -> m.tracks.map { it.artist } }
         assertFalse(everything.any { Credits.key(it) == "drake" }, everything.toString())
         assertFalse(feed.missing.any { it.collection.title == "Hyperdrama" })
         val unblocked = Discovery(world).build(input())
-        assertTrue(unblocked.releases.any { it.artist == "Drake" } || unblocked.mixes.any { m -> m.tracks.any { it.artist == "Drake" } })
+        assertTrue(unblocked.similarReleases.any { it.artist == "Drake" } || unblocked.mixes.any { m -> m.tracks.any { it.artist == "Drake" } })
     }
 
     @Test
     fun theDiscoverSliderChangesTheMix() = runTest {
-        fun freshShare(feed: app.kultr.dl.core.discover.Feed): Double {
+        fun freshShare(feed: Feed): Double {
             val mix = feed.mixes.first { it.id.startsWith("daily-") }
             return mix.tracks.count { !it.id.startsWith("phone:") }.toDouble() / mix.tracks.size
         }
@@ -269,6 +274,28 @@ class DiscoveryTest {
         assertTrue(feed.releases.isEmpty())
         assertTrue(feed.mixes.any { it.id.startsWith("daily-") && it.tracks.all { t -> t.id.startsWith("phone:") } }, feed.mixes.toString())
         assertTrue(feed.rediscover.isNotEmpty())
+    }
+
+    @Test
+    fun releasesFoundByTheScoutJoinTheFeed() = runTest {
+        // Phoenix was played once, too little to grow suggestions from.
+        val signals = familiar.map { Signal(it.track.artist, it.track.title, it.plays.toDouble(), it.lastPlayedAt) } + Signal("Phoenix", "Lisztomania", 0.1)
+        val input = input().copy(
+            profile = Taste.build(signals, now),
+            seedCount = 3,
+            recent = mapOf(
+                "phoenix" to listOf(album("Phoenix", "Brand New", "2026-09-28"), album("Phoenix", "Last Spring", "2026-04-01")),
+                "nobody" to listOf(album("Nobody", "X", "2026-09-28")),
+            ),
+        )
+        val feed = Discovery(world).build(input)
+        assertEquals(listOf("Brand New", "New Thing"), feed.releases.map { it.collection.title }, "newest first, and only by artists of the user's")
+    }
+
+    @Test
+    fun aPageSavedByAnEarlierVersionStillOpens() {
+        val old = """{"builtAt":7,"releases":[],"mixes":[],"albums":[],"missing":[],"rediscover":[],"seeds":["Air"],"offline":false}"""
+        assertEquals(Feed(builtAt = 7, seeds = listOf("Air")), LenientJson.decodeFromString(Feed.serializer(), old))
     }
 
     @Test

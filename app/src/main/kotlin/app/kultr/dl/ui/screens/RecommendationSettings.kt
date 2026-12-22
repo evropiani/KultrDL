@@ -85,7 +85,21 @@ fun RecommendationSettings(s: Settings, update: ((Settings) -> Settings) -> Unit
         s.suggestions,
         hint = "“For you” on Home: new releases, mixes and albums, worked out on this phone once a day.",
     ) { v -> changed { it.copy(suggestions = v) } }
-    if (!s.suggestions) return
+    Choice(
+        "New releases",
+        ReleaseAlerts.entries.map { it to it.label },
+        s.releaseAlerts,
+        hint = "A notification when artists you follow or play release something new. The ones you play most are checked every day, the others every three days.",
+    ) { v -> update { it.copy(releaseAlerts = v) } }
+    Choice(
+        "Counts as new for",
+        listOf(14 to "2 weeks", 30 to "1 month", 90 to "3 months"),
+        s.releaseWindowDays,
+    ) { v -> update { it.copy(releaseWindowDays = v) } }
+    if (!s.suggestions) {
+        UpdateLimits(s, ::changed)
+        return
+    }
 
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
         Text("Familiar or new", style = MaterialTheme.typography.bodyLarge, color = Kultr.colors.ink)
@@ -103,18 +117,6 @@ fun RecommendationSettings(s: Settings, update: ((Settings) -> Settings) -> Unit
             Text("Discover", style = MaterialTheme.typography.bodySmall, color = Kultr.colors.ink3)
         }
     }
-
-    Choice(
-        "New releases",
-        ReleaseAlerts.entries.map { it to it.label },
-        s.releaseAlerts,
-        hint = "A notification when artists you play release something new.",
-    ) { v -> update { it.copy(releaseAlerts = v) } }
-    Choice(
-        "Counts as new for",
-        listOf(14 to "2 weeks", 30 to "1 month", 90 to "3 months"),
-        s.releaseWindowDays,
-    ) { v -> update { it.copy(releaseWindowDays = v) } }
 
     Spacer(Modifier.height(4.dp))
     Text("Learn from", style = MaterialTheme.typography.titleSmall, color = Kultr.colors.ink2, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
@@ -219,8 +221,7 @@ fun RecommendationSettings(s: Settings, update: ((Settings) -> Settings) -> Unit
         hint = if (taste.blocked.isEmpty()) "No one. Block an artist from any song's menu." else taste.blocked.joinToString { it.name },
         onClick = { actions.navigate(Routes.BLOCKED) },
     ) { Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, tint = Kultr.colors.ink3) }
-    Toggle("Update on Wi-Fi only", s.suggestionsOnWifiOnly) { v -> changed { it.copy(suggestionsOnWifiOnly = v) } }
-    Toggle("Update only while charging", s.suggestionsWhileCharging) { v -> changed { it.copy(suggestionsWhileCharging = v) } }
+    UpdateLimits(s, ::changed)
     Row(Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
         Pill("Update suggestions now", icon = Icons.Rounded.Refresh, onClick = {
             actions.launch {
@@ -235,6 +236,13 @@ fun RecommendationSettings(s: Settings, update: ((Settings) -> Settings) -> Unit
             }
         })
     }
+}
+
+/** When the daily update may run; it also looks after the artists followed, with suggestions off. */
+@Composable
+private fun UpdateLimits(s: Settings, changed: ((Settings) -> Settings) -> Unit) {
+    Toggle("Update on Wi-Fi only", s.suggestionsOnWifiOnly) { v -> changed { it.copy(suggestionsOnWifiOnly = v) } }
+    Toggle("Update only while charging", s.suggestionsWhileCharging) { v -> changed { it.copy(suggestionsWhileCharging = v) } }
 }
 
 @Composable
