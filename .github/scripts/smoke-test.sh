@@ -66,10 +66,11 @@ swipe_up() { adb shell input swipe $((W / 2)) $((H * 45 / 100)) $((W / 2)) $((H 
 # tab bar float over the bottom of the page, so a target down there is scrolled up first: a tap on
 # it would land on them. (The last try takes it wherever it is, for a page too short to scroll.)
 tap_scrolling() {
-  for _ in 1 2 3 4 5 6; do TAP_ABOVE=$((H * 75 / 100)) "$@" && return 0; swipe_up; done
+  for _ in 1 2 3 4 5 6; do TAP_ABOVE=$((H * ${TAP_PART:-75} / 100)) "$@" && return 0; swipe_up; done
   "$@"
 }
-type_into() { tap_scrolling tap_attr resource-id "$1" || return 1; sleep 1; adb shell input text "$2"; sleep 1; hide_keyboard; }
+# Fields scroll up further: the server page has its Test and Save buttons floating above the player.
+type_into() { TAP_PART=62 tap_scrolling tap_attr resource-id "$1" || return 1; sleep 1; adb shell input text "$2"; sleep 1; hide_keyboard; }
 # Replace what a field holds: to its end, delete back, type.
 retype_into() {
   tap_scrolling tap_attr resource-id "$1" || return 1
@@ -391,7 +392,8 @@ if [ -n "$played_from" ]; then
   # Found in search, followed there, asked about, then a release of theirs downloaded with its button.
   # (Last of all: the songs it queues are cleared with the app's data below.)
   if step "open the search" go_tab "Search" &&
-    step "type an artist" eval 'adb shell input text "Daft%sPunk"; sleep 1; wait_screen "^Artists$" 20' &&
+    step "clear the last search" eval 'sleep 1; tap_attr content-desc "Clear" || true' &&
+    step "type an artist" eval 'sleep 1; adb shell input text "Daft%sPunk"; sleep 1; wait_screen "^Artists$" 20' &&
     step "tap Follow" tap_text "Follow"; then
     for _ in $(seq 1 30); do log_has "Following: asked about" && break; sleep 2; done
     grep -E "KultrDL.*Following" "$OUT/logcat.txt" | tail -4

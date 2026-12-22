@@ -105,9 +105,9 @@ home
 shot followed 6
 tap "See all"
 shot following 4
-tap "Scott Buckley" || tap "Kevin MacLeod"
-shot artist 8
 search "Scott Buckley"
 shot search-artists 2
+tap "Scott Buckley"
+shot artist 8
 
 adb logcat -d -s KultrDLShots:* KultrDL:* AndroidRuntime:E > shots/logcat.txt 2>&1 || true
