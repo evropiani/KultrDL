@@ -65,13 +65,12 @@ import java.net.HttpURLConnection
 import java.net.URL
 
 /**
- * Reads the announcements (evropiani.com/announcements.json, or kultr.cc's
- * copy when that can't answer) when the app opens and whenever it comes back,
- * at most every ten minutes, and puts the first one for this app that hasn't
- * been closed on screen. Closing it, or following its link, keeps its id on
- * the phone so it never shows again; the next one follows. Offline, or with a
- * broken file, nothing happens. Debug builds (the CI emulator screenshots)
- * don't ask.
+ * Reads the announcements (evropiani.com/announcements.json) when the app
+ * opens and whenever it comes back, at most every ten minutes, and puts the
+ * first one for this app that hasn't been closed on screen. Closing it, or
+ * following its link, keeps its id on the phone so it never shows again; the
+ * next one follows. Offline, or with a broken file, nothing happens. Debug
+ * builds (the CI emulator screenshots) don't ask.
  */
 class AnnouncementCenter(context: Context, private val app: String) {
     private val context = context.applicationContext

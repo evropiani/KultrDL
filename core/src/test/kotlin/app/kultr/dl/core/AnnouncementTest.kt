@@ -24,7 +24,7 @@ class AnnouncementTest {
             { "id": "no-title" },
             { "title": "No id" },
             "not an object",
-            { "id": 7, "title": "Hello", "link": "kultr.cc", "apps": [], "versionFrom": "2" }
+            { "id": 7, "title": "Hello", "link": "evropiani.com", "apps": [], "versionFrom": "2" }
           ]
         }
     """.trimIndent()
@@ -75,23 +75,23 @@ class AnnouncementTest {
     }
 
     @Test
-    fun readsEvropianiFirstAndKultrWhenThatFails() {
-        val evropiani = "https://evropiani.com/announcements.json"
-        val kultr = "https://kultr.cc/announcements.json"
-        assertEquals(listOf(evropiani, kultr), Announcement.ADDRESSES)
+    fun readsEvropianiAndTheNextAddressWhenOneFails() {
+        assertEquals(listOf("https://evropiani.com/announcements.json"), Announcement.ADDRESSES)
+        val first = "https://one.example/announcements.json"
+        val second = "https://two.example/announcements.json"
 
         fun ids(answers: Map<String, String?>): Pair<List<String>?, List<String>> {
             val asked = mutableListOf<String>()
-            val all = Announcement.load { address -> asked += address; answers[address] }
+            val all = Announcement.load(listOf(first, second)) { address -> asked += address; answers[address] }
             return all?.map { it.id } to asked
         }
         val good = "{ \"announcements\": [ { \"id\": \"a\", \"title\": \"A\" } ] }"
         val empty = "{ \"announcements\": [] }"
-        assertEquals(listOf("a") to listOf(evropiani), ids(mapOf(evropiani to good, kultr to empty)))
-        assertEquals(emptyList<String>() to listOf(evropiani), ids(mapOf(evropiani to empty, kultr to good)), "an empty file is an answer")
-        assertEquals(listOf("a") to listOf(evropiani, kultr), ids(mapOf(evropiani to null, kultr to good)), "can't be reached")
-        assertEquals(listOf("a") to listOf(evropiani, kultr), ids(mapOf(evropiani to "<html>Not found</html>", kultr to good)), "not JSON")
-        assertEquals(null to listOf(evropiani, kultr), ids(emptyMap()), "offline")
+        assertEquals(listOf("a") to listOf(first), ids(mapOf(first to good, second to empty)))
+        assertEquals(emptyList<String>() to listOf(first), ids(mapOf(first to empty, second to good)), "an empty file is an answer")
+        assertEquals(listOf("a") to listOf(first, second), ids(mapOf(first to null, second to good)), "can't be reached")
+        assertEquals(listOf("a") to listOf(first, second), ids(mapOf(first to "<html>Not found</html>", second to good)), "not JSON")
+        assertEquals(null to listOf(first, second), ids(emptyMap()), "offline")
     }
 
     @Test

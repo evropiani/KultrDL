@@ -10,9 +10,9 @@ import kotlinx.serialization.json.JsonPrimitive
 /**
  * One announcement from evropiani.com/announcements.json: news for the people
  * using the K apps (a new app, an update worth getting) that reaches apps
- * already installed, without an update. The format is described in
- * ANNOUNCEMENTS.md in the Kultr_Website repository; every K app reads it
- * the same way.
+ * already installed, without an update. The file is
+ * site/announcements.json in the Website repository, checked by
+ * scripts/check.mjs there; every K app reads it the same way.
  */
 data class Announcement(
     /** Never reused: once closed, an id stays closed on that device, even if its text changes. */
@@ -42,12 +42,8 @@ data class Announcement(
     }
 
     companion object {
-        /**
-         * Where the file is read, in order: evropiani.com, and kultr.cc when
-         * that can't answer. Both hold the same file with the same ids, so
-         * nothing shows twice.
-         */
-        val ADDRESSES = listOf("https://evropiani.com/announcements.json", "https://kultr.cc/announcements.json")
+        /** Where the file is read; with more than one, the next is asked when one can't answer. */
+        val ADDRESSES = listOf("https://evropiani.com/announcements.json")
 
         private val SCHEME = Regex("^[a-zA-Z][a-zA-Z0-9+.-]*:")
 
