@@ -197,3 +197,7 @@ old app once, then install the new one.
 GNU General Public License v3.0 — see [LICENSE](LICENSE). KultrDL builds on
 youtubedl-android (GPL-3.0), yt-dlp (Unlicense), ffmpeg, Media3, jaudiotagger
 and the design of Kultr for Android.
+
+The license covers the code, not the names “evropiani” and “KultrDL” or their
+logos and icons. If you publish a version of your own, give it another name and
+icon.
