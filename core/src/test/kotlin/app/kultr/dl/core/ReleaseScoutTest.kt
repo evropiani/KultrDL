@@ -2,8 +2,10 @@ package app.kultr.dl.core
 
 import app.kultr.dl.core.discover.ArtistRef
 import app.kultr.dl.core.discover.Following
+import app.kultr.dl.core.discover.Pick
 import app.kultr.dl.core.discover.ReleaseCheck
 import app.kultr.dl.core.discover.ReleaseScout
+import app.kultr.dl.core.discover.without
 import app.kultr.dl.core.model.Collection
 import app.kultr.dl.core.model.CollectionKind
 import app.kultr.dl.core.model.Source
@@ -84,5 +86,18 @@ class ReleaseScoutTest {
         )
         assertEquals(listOf("Z", "X", "Y"), merged.map { it.collection.title })
         assertEquals(listOf("Z", "X"), ReleaseScout.merge(emptyList(), merged, limit = 2).map { it.collection.title })
+    }
+
+    @Test
+    fun aReleaseFoundUnderAnotherOfItsArtistsLaterStaysOne() {
+        val song = release("771455261", "Our Time", "2026-12-20")
+        var page = emptyList<Pick>()
+        for (artist in listOf("David Guetta", "Martin Garrix", "Afrojack", "Martin Garrix")) {
+            page = ReleaseScout.merge(page, listOf(Following.pick(song, artist)))
+        }
+        assertEquals(listOf("David Guetta, Martin Garrix, Afrojack"), page.map { it.credit })
+        // Shown in one section, it isn't repeated in the next.
+        val others = listOf(Following.pick(song, "Afrojack"), Following.pick(release("2", "Another", "2026-12-20"), "Afrojack"))
+        assertEquals(listOf("Another"), others.without(page).map { it.collection.title })
     }
 }

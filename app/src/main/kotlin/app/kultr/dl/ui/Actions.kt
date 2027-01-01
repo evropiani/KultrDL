@@ -289,8 +289,8 @@ class AppActions(
     }
 
     /** "Not interested": hidden now, and a little less of this artist. */
-    fun dismiss(key: String, artist: String, label: String) {
-        graph.taste.dismiss(key, artist, label)
+    fun dismiss(key: String, artist: String, label: String, release: String? = null) {
+        graph.taste.dismiss(key, artist, label, release)
         messages.show("Got it — you won't see “$label” again")
     }
 

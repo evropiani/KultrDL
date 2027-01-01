@@ -86,5 +86,5 @@ object ReleaseScout {
 
     /** More new releases joined with those already found: newest first, each once. */
     fun merge(found: List<Pick>, more: List<Pick>, limit: Int = Discovery.MOST_RELEASES): List<Pick> =
-        (found + more).sortedByDescending { it.collection.releaseDate.orEmpty() }.distinctBy { it.key }.take(limit)
+        Pick.once((found + more).sortedByDescending { it.collection.releaseDate.orEmpty() }).take(limit)
 }

@@ -85,8 +85,9 @@ object Following {
 
     /**
      * The new releases of the artists followed, newest first, each once (a
-     * deluxe edition out the same day is the same album). Albums marked "not
-     * interested" and artists blocked are left out.
+     * deluxe edition out the same day is the same album, and one by several
+     * of them names them all). Albums marked "not interested" and artists
+     * blocked are left out.
      */
     fun newReleases(
         artists: List<FollowedArtist>,
@@ -97,17 +98,13 @@ object Following {
     ): List<Pick> {
         val from = today.minusDays(windowDays.toLong())
         val until = today.plusDays(1)
-        return artists.flatMap { artist ->
+        val found = artists.flatMap { artist ->
             checked[artist.id]?.releases.orEmpty().mapNotNull { c ->
                 val date = day(c) ?: return@mapNotNull null
-                if (date < from || date > until) return@mapNotNull null
-                val pick = pick(c, artist.name)
-                if (pick.key in rules.dismissed || rules.blocks.blocks(pick.collection)) null else date to pick
+                if (date < from || date > until) null else date to pick(c, artist.name)
             }
         }
-            .sortedByDescending { it.first }
-            .map { it.second }
-            .distinctBy { it.key }
+        return Pick.once(found.sortedByDescending { it.first }.map { it.second }, rules::hides)
     }
 
     /** A release as a pick: "Album", "EP" or "Single" by its artist. */

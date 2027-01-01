@@ -65,13 +65,17 @@ fun SuggestionMenu(
     key: String,
     artist: String,
     label: String,
+    /** Everyone it is by, to follow or block. */
+    credit: String = artist,
+    /** An album or single's id, so that "Not interested" counts under every artist on it. */
+    release: String? = null,
     tracks: (suspend () -> List<Track>)? = null,
 ) {
     val actions = LocalActions.current
     DropdownMenu(expanded = expanded, onDismissRequest = onDismiss) {
         Item("More like this", Icons.Rounded.ThumbUp, onDismiss) { actions.like(key, artist, label) }
-        Item("Not interested", Icons.Rounded.ThumbDown, onDismiss) { actions.dismiss(key, artist, label) }
-        val named = Track(id = "", source = Source.WEB, title = "", artist = artist)
+        Item("Not interested", Icons.Rounded.ThumbDown, onDismiss) { actions.dismiss(key, artist, label, release) }
+        val named = Track(id = "", source = Source.WEB, title = "", artist = credit)
         when (followChoice(named)) {
             FollowChoice.NONE -> Unit
             FollowChoice.UNFOLLOW -> Item("Unfollow artist", Icons.Rounded.PersonRemove, onDismiss) { actions.unfollow(artist) }
@@ -118,11 +122,11 @@ fun PickCard(pick: Pick, onClick: () -> Unit, modifier: Modifier = Modifier, sho
             }
             Spacer(Modifier.height(8.dp))
             Text(c.title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = Kultr.colors.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(pick.artist, style = MaterialTheme.typography.bodySmall, color = Kultr.colors.ink2, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(pick.credit, style = MaterialTheme.typography.bodySmall, color = Kultr.colors.ink2, maxLines = 1, overflow = TextOverflow.Ellipsis)
             val line = if (showDate) listOfNotNull(pick.reason, Format.released(c.releaseDate)).joinToString(" · ") else pick.reason
             Text(line, style = MaterialTheme.typography.bodySmall, color = Kultr.colors.ink3, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        SuggestionMenu(menu, { menu = false }, pick.key, pick.artist, c.title, tracks = { actions.graph.catalog.load(c).tracks })
+        SuggestionMenu(menu, { menu = false }, pick.key, pick.artist, c.title, pick.credit, c.id, tracks = { actions.graph.catalog.load(c).tracks })
     }
 }
 

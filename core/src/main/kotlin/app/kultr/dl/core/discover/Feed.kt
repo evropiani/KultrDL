@@ -17,7 +17,58 @@ data class Pick(
     val artist: String,
     val reason: String,
     val key: String,
-)
+    /** Other artists it was found under: Deezer lists a release under everyone on it. */
+    val others: List<String> = emptyList(),
+) {
+    val artists: List<String> get() = listOf(artist) + others
+
+    /** Who to show it by: "David Guetta, Martin Garrix". */
+    val credit: String get() = artists.joinToString(", ")
+
+    /** What tells it apart from other releases: its place in the catalogue, and its key under each of its artists. */
+    val marks: Set<String> get() = setOf(key, collection.id) + others.map { Keys.album(it, collection.title) }
+
+    private fun with(other: Pick): Pick {
+        // "Daft Punk" and "Daft Punk, Julian Casablancas" are one name here.
+        fun name(artist: String) = Credits.key(Keys.primary(artist))
+        val known = artists.map(::name).toSet()
+        return copy(others = others + other.artists.filter { name(it) !in known })
+    }
+
+    companion object {
+        /**
+         * Each release once, where it first stands. One by three artists is
+         * in the lists of all three, with nothing but its id to tell; the
+         * first is kept and names the others. What is [hidden] under any of
+         * its artists is left out altogether.
+         */
+        fun once(picks: List<Pick>, hidden: (Pick) -> Boolean = { false }): List<Pick> {
+            // Two that share a mark are one release, also when only a third tells (an explicit and a clean version).
+            val group = IntArray(picks.size) { it }
+            val first = HashMap<String, Int>()
+            picks.forEachIndexed { i, pick ->
+                for (mark in pick.marks) {
+                    val a = group[first.getOrPut(mark) { i }]
+                    val b = group[i]
+                    if (a != b) for (k in 0..i) if (group[k] == maxOf(a, b)) group[k] = minOf(a, b)
+                }
+            }
+            val out = LinkedHashMap<Int, Pick>()
+            val gone = HashSet<Int>()
+            picks.forEachIndexed { i, pick ->
+                if (hidden(pick)) gone += group[i]
+                out[group[i]] = out[group[i]]?.with(pick) ?: pick
+            }
+            return out.filterKeys { it !in gone }.values.toList()
+        }
+    }
+}
+
+/** The ones that aren't [shown] already, not even under another of their artists. */
+fun List<Pick>.without(shown: List<Pick>): List<Pick> {
+    val marks = shown.flatMap { it.marks }.toSet()
+    return filter { pick -> pick.marks.none { it in marks } }
+}
 
 /** A playlist made for the user; [id] stays the same from day to day, so it can be followed. */
 @Serializable
@@ -59,10 +110,10 @@ data class Feed(
 ) {
     val isEmpty: Boolean get() = releases.isEmpty() && similarReleases.isEmpty() && mixes.isEmpty() && albums.isEmpty() && missing.isEmpty() && rediscover.isEmpty()
 
-    /** The same feed with anything now blocked or dismissed left out. */
+    /** The same feed with anything now blocked or dismissed left out (and each release once: pages saved before 1.7.3 have one per artist). */
     fun filtered(rules: Rules): Feed = copy(
-        releases = releases.filter { rules.allows(it) },
-        similarReleases = similarReleases.filter { rules.allows(it) },
+        releases = Pick.once(releases, rules::hides).filter { rules.allows(it) },
+        similarReleases = Pick.once(similarReleases, rules::hides).filter { rules.allows(it) },
         albums = albums.filter { rules.allows(it) },
         missing = missing.filter { rules.allows(it) },
         mixes = mixes.map { m -> m.copy(tracks = m.tracks.filter(rules::allows)) }.filter { it.tracks.isNotEmpty() },
@@ -158,5 +209,9 @@ class Rules(
             !excludedGenre(collection.genre)
     }
 
-    fun allows(pick: Pick): Boolean = pick.key !in dismissed && allows(pick.collection)
+    /** Marked "not interested", under any of its artists, or by someone blocked. */
+    fun hides(pick: Pick): Boolean =
+        pick.marks.any { it in dismissed } || blocks.blocks(pick.collection) || pick.artists.any(blocks::blocksArtist)
+
+    fun allows(pick: Pick): Boolean = !hides(pick) && allows(pick.collection)
 }

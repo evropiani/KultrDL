@@ -6,6 +6,7 @@ import app.kultr.dl.core.discover.Discovery
 import app.kultr.dl.core.discover.Feed
 import app.kultr.dl.core.discover.Keys
 import app.kultr.dl.core.discover.Owned
+import app.kultr.dl.core.discover.Pick
 import app.kultr.dl.core.discover.Played
 import app.kultr.dl.core.discover.Rules
 import app.kultr.dl.core.model.Collection
@@ -13,6 +14,7 @@ import app.kultr.dl.core.model.CollectionKind
 import app.kultr.dl.core.model.Source
 import app.kultr.dl.core.model.Track
 import app.kultr.dl.core.taste.ArtistBlocks
+import app.kultr.dl.core.taste.ArtistScore
 import app.kultr.dl.core.taste.Credits
 import app.kultr.dl.core.taste.Signal
 import app.kultr.dl.core.taste.Taste
@@ -290,6 +292,33 @@ class DiscoveryTest {
         )
         val feed = Discovery(world).build(input)
         assertEquals(listOf("Brand New", "New Thing"), feed.releases.map { it.collection.title }, "newest first, and only by artists of the user's")
+    }
+
+    @Test
+    fun aReleaseByTwoOfTheUsersArtistsComesOnce() {
+        // The same id in both lists, and no artist named, as Deezer has it.
+        fun single(id: Int, title: String) =
+            Collection("deezer:album:$id", Source.DEEZER, CollectionKind.ALBUM, title, releaseDate = "2026-09-26", recordType = "single")
+        val both = single(1, "Together")
+        val lists = listOf("Justice" to 1.0, "Daft Punk" to 2.0).map { (name, score) -> ArtistScore(Credits.key(name), name, score, emptyList()) to listOf(both) }
+        fun found(owned: Owned = Owned.NONE, rules: Rules = Rules()) = Discovery.newReleases(lists, owned, rules, 30, today)
+        assertEquals(listOf("Daft Punk, Justice"), found().map { it.credit }, "once, and the artist liked most first")
+        // Downloaded, its songs are by the first artist only. It isn't new under the other one.
+        assertTrue(found(owned = Owned.Builder().add("Justice", "Together", "Together").build()).isEmpty())
+        assertTrue(found(rules = Rules(dismissed = setOf(Keys.album("Justice", "Together")))).isEmpty())
+        // A genre left out says something about one artist, not about the other.
+        val noRock = Rules(excludedGenres = listOf("Rock"), artistGenres = mapOf("daft punk" to listOf("Rock")))
+        assertEquals(listOf("Justice"), found(rules = noRock).map { it.credit })
+    }
+
+    @Test
+    fun aPageSavedWithOnePerArtistShowsEachReleaseOnce() {
+        val both = Collection("deezer:album:1", Source.DEEZER, CollectionKind.ALBUM, "Together", releaseDate = "2026-09-26", recordType = "single")
+        val saved = Feed(releases = listOf("Daft Punk", "Justice").map { Pick(both.copy(subtitle = it), it, "Single", Keys.album(it, "Together")) })
+        assertEquals(listOf("Daft Punk, Justice"), saved.filtered(Rules()).releases.map { it.credit })
+        assertTrue(saved.filtered(Rules(dismissed = setOf(Keys.album("Daft Punk", "Together")))).releases.isEmpty())
+        val merged = saved.filtered(Rules())
+        assertEquals(merged, LenientJson.decodeFromString(Feed.serializer(), LenientJson.encodeToString(Feed.serializer(), merged)))
     }
 
     @Test

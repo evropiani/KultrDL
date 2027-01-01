@@ -26,6 +26,8 @@ data class FeedbackEntry(
     val artist: String,
     val label: String,
     val at: Long = System.currentTimeMillis(),
+    /** The album or single's id in the catalogue, which it has under every artist on it; [key] names only one. */
+    val release: String? = null,
 )
 
 @Serializable
@@ -70,7 +72,8 @@ class TasteStore(context: Context) {
 
     fun like(key: String, artist: String, label: String) = answer(FeedbackEntry(key, Verdict.LIKE, artist, label))
 
-    fun dismiss(key: String, artist: String, label: String) = answer(FeedbackEntry(key, Verdict.DISMISS, artist, label))
+    fun dismiss(key: String, artist: String, label: String, release: String? = null) =
+        answer(FeedbackEntry(key, Verdict.DISMISS, artist, label, release = release))
 
     private fun answer(entry: FeedbackEntry) = write { d ->
         // The newest answer per item, and no more than a few thousand in all.
@@ -79,7 +82,8 @@ class TasteStore(context: Context) {
 
     fun forget(key: String) = write { d -> d.copy(feedback = d.feedback.filterNot { it.key == key }) }
 
-    fun dismissedKeys(): Set<String> = state.value.feedback.filter { it.verdict == Verdict.DISMISS }.map { it.key }.toSet()
+    fun dismissedKeys(): Set<String> =
+        state.value.feedback.filter { it.verdict == Verdict.DISMISS }.flatMap { listOfNotNull(it.key, it.release) }.toSet()
 
     fun verdict(key: String): Verdict? = state.value.feedback.lastOrNull { it.key == key }?.verdict
 

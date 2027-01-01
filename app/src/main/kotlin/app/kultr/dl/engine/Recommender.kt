@@ -341,10 +341,10 @@ class Recommender(
             val picks = Discovery.newReleases(lists, learned.owned, learned.rules, s.releaseWindowDays)
             asked += turn.size
             changeCache { c ->
-                val fresh = picks.filter { it.key !in c.seenReleases }
-                news += fresh.filter { Credits.key(it.artist) in c.recent }
+                val fresh = picks.filterNot(c::saw)
+                news += fresh.filter { pick -> pick.artists.any { Credits.key(it) in c.recent } }
                 c.copy(
-                    seenReleases = c.seenReleases + fresh.associate { it.key to now },
+                    seenReleases = c.seenReleases + marks(fresh, now),
                     unknown = c.unknown + answer.unknown.associateWith { now },
                     recent = c.recent + answer.checked,
                     scoutLeft = due.size - asked,
@@ -559,13 +559,16 @@ class Recommender(
 
     // -------------------------------------------------------------- alerts --
 
+    /** [picks] as seen [now], in every way they can turn up again: by id, and under each of their artists. */
+    private fun marks(picks: List<Pick>, now: Long): Map<String, Long> = picks.flatMap { it.marks }.associateWith { now }
+
     /** The feed's releases not seen before, noted as seen. The first time there is nothing to compare with, so nothing to tell. */
     private fun unseen(feed: Feed, now: Long): List<Pick> {
         var fresh = emptyList<Pick>()
         changeCache { c ->
-            val new = feed.releases.filter { it.key !in c.seenReleases }
+            val new = feed.releases.filterNot(c::saw)
             fresh = if (c.feedSeen == true) new else emptyList()
-            c.copy(seenReleases = (c.seenReleases + new.associate { it.key to now }).filterValues { now - it < 200 * DAY }, feedSeen = true)
+            c.copy(seenReleases = (c.seenReleases + marks(new, now)).filterValues { now - it < 200 * DAY }, feedSeen = true)
         }
         return fresh
     }
@@ -579,8 +582,8 @@ class Recommender(
         val now = System.currentTimeMillis()
         var fresh = emptyList<Pick>()
         changeCache { c ->
-            fresh = releases.filter { it.key !in c.seenReleases }
-            c.copy(seenReleases = (known + fresh).associate { it.key to now } + c.seenReleases)
+            fresh = releases.filterNot(c::saw)
+            c.copy(seenReleases = marks(known + fresh, now) + c.seenReleases)
         }
         tell(fresh, settings.settings.value, now)
         writeCache()
@@ -673,7 +676,10 @@ class Recommender(
         /** How many artists were still to be asked about when the last look for new releases stopped. */
         val scoutLeft: Int = 1,
         val scoutedAt: Long = 0,
-    )
+    ) {
+        /** Seen before, also when that was under another of its artists. */
+        fun saw(pick: Pick): Boolean = pick.marks.any { it in seenReleases }
+    }
 
     /** Which Deezer/Apple artist a name is: found ones for four months, "not found" for three weeks. */
     private val artistCache = object : ArtistIdCache {

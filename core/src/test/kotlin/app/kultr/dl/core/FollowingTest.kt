@@ -66,6 +66,54 @@ class FollowingTest {
         assertEquals(listOf("Album", "Too old"), Following.newReleases(listOf(daftPunk), checked, 90, today = today).map { it.collection.title })
     }
 
+    /** Deezer lists "Our Time" (album 771455261) under each of its three artists, without naming any. */
+    @Test
+    fun aReleaseByThreeArtistsFollowedComesOnce() {
+        val guetta = FollowedArtist("deezer:542", "David Guetta", at = 1)
+        val garrix = FollowedArtist("deezer:3968561", "Martin Garrix", at = 2)
+        val afrojack = FollowedArtist("deezer:232463", "Afrojack", at = 3)
+        val all = listOf(guetta, garrix, afrojack)
+        val song = release("Our Time", "2026-12-18", "single", id = "deezer:album:771455261")
+        val checked = mapOf(
+            guetta.id to ReleaseCheck(1, listOf(song)),
+            garrix.id to ReleaseCheck(1, listOf(song, release("Solo", "2026-12-04", "single"))),
+            afrojack.id to ReleaseCheck(1, listOf(song)),
+        )
+        val picks = Following.newReleases(all, checked, 30, today = today)
+        assertEquals(listOf("Our Time", "Solo"), picks.map { it.collection.title })
+        assertEquals(listOf("David Guetta, Martin Garrix, Afrojack", "Martin Garrix"), picks.map { it.credit })
+        assertEquals("David Guetta", picks[0].artist)
+        assertTrue(Keys.album("Afrojack", "Our Time") in picks[0].marks)
+        // "Not interested" under one artist, as until 1.7.2, or by the release itself: it's gone under all of them.
+        for (dismissed in listOf(Keys.album("Martin Garrix", "Our Time"), song.id)) {
+            assertEquals(listOf("Solo"), Following.newReleases(all, checked, 30, Rules(dismissed = setOf(dismissed)), today).map { it.collection.title })
+        }
+        // Following only one of them still shows it.
+        assertEquals(listOf("Afrojack"), Following.newReleases(listOf(afrojack), checked, 30, today = today).map { it.credit })
+    }
+
+    @Test
+    fun theSameTitleByTwoArtistsStaysTwoReleases() {
+        val checked = mapOf(
+            daftPunk.id to ReleaseCheck(1, listOf(release("Home", "2026-12-18", "single", id = "deezer:album:1"))),
+            justice.id to ReleaseCheck(1, listOf(release("Home", "2026-12-18", "single", id = "deezer:album:2"))),
+        )
+        val picks = Following.newReleases(listOf(daftPunk, justice), checked, 30, today = today)
+        assertEquals(listOf("Daft Punk", "Justice"), picks.map { it.credit })
+    }
+
+    /** As with "Thank You (Not So Bad)": Dimitri Vegas & Like Mike have it twice, Tiësto only the second one. */
+    @Test
+    fun anExplicitAndACleanVersionByTwoArtistsAreOneRelease() {
+        val one = release("Thank You", "2026-12-18", "single", id = "deezer:album:571241571")
+        val two = release("Thank You", "2026-12-18", "single", id = "deezer:album:513421571")
+        val checked = mapOf(daftPunk.id to ReleaseCheck(1, listOf(two)), justice.id to ReleaseCheck(1, listOf(one, two)))
+        for (order in listOf(listOf(daftPunk, justice), listOf(justice, daftPunk))) {
+            val picks = Following.newReleases(order, checked, 30, today = today)
+            assertEquals(listOf(order.joinToString(", ") { it.name }), picks.map { it.credit })
+        }
+    }
+
     @Test
     fun dismissedAlbumsAndBlockedArtistsAreLeftOut() {
         val checked = mapOf(

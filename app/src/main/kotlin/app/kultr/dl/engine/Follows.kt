@@ -226,7 +226,7 @@ class Follows(
             val asked = after.artists.filter { it.id in answers }
             val names = asked.filter { before.checked[it.id] != null }.map { it.name }.toSet()
             val new = newReleases(after)
-            recommender.announce(new.filter { it.artist in names }, known = Following.newReleases(asked, after.checked, Following.KEEP_DAYS))
+            recommender.announce(new.filter { pick -> pick.artists.any { it in names } }, known = Following.newReleases(asked, after.checked, Following.KEEP_DAYS))
             Log.i(TAG, "Following: asked about ${answers.size} of ${due.size} artists; ${new.size} new releases")
         } finally {
             busy.value = false

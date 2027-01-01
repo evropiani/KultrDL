@@ -31,6 +31,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.kultr.dl.core.discover.Feed
+import app.kultr.dl.core.discover.without
 import app.kultr.dl.core.util.Format
 import app.kultr.dl.engine.Recommender
 import app.kultr.dl.ui.LocalActions
@@ -91,21 +92,19 @@ fun ForYouSection() {
 @Composable
 private fun Shelves(feed: Feed) {
     val actions = LocalActions.current
-    // By artists followed, they are in their own section above.
+    // By artists followed, they are in their own section above; and by several artists, they are in one section only.
     val followed by actions.graph.follows.releases.collectAsStateWithLifecycle()
-    val releases = remember(feed.releases, followed) {
-        val above = followed.map { it.key }.toSet()
-        feed.releases.filter { it.key !in above }
-    }
+    val releases = remember(feed.releases, followed) { feed.releases.without(followed) }
+    val similar = remember(feed.similarReleases, releases, followed) { feed.similarReleases.without(followed + releases) }
     if (releases.isNotEmpty()) {
         SectionHeader("New releases", icon = Icons.Rounded.NewReleases)
         Shelf(releases, key = { it.key }) { _, pick, modifier ->
             PickCard(pick, onClick = { actions.openCollection(pick.page()) }, modifier = modifier, showDate = true, download = true)
         }
     }
-    if (feed.similarReleases.isNotEmpty()) {
+    if (similar.isNotEmpty()) {
         SectionHeader("New from similar artists")
-        Shelf(feed.similarReleases, key = { it.key }) { _, pick, modifier ->
+        Shelf(similar, key = { it.key }) { _, pick, modifier ->
             PickCard(pick, onClick = { actions.openCollection(pick.page()) }, modifier = modifier, showDate = true, download = true)
         }
     }

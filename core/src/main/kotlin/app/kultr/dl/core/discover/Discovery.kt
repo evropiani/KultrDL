@@ -216,20 +216,19 @@ class Discovery(
 
     /** New releases by artists like the user's: at most two each, newest first, without what is among [already]. */
     private fun pickSimilarReleases(lists: List<Pair<Similar, List<Collection>>>, already: List<Pick>, input: Input, rules: Rules): List<Pick> {
-        val shown = already.map { it.key }.toSet()
         val picks = lists.flatMap { (similar, list) ->
             val artist = ArtistScore(Credits.key(similar.ref.name), similar.ref.name, similar.score, emptyList())
             newReleases(listOf(artist to list), input.owned, rules, input.releaseWindowDays, input.today)
                 .take(2)
                 .map { it.copy(reason = "Like ${similar.because}") }
         }
-        return ReleaseScout.merge(emptyList(), picks.filter { it.key !in shown }, limit = 40)
+        return ReleaseScout.merge(emptyList(), picks.without(already), limit = 40)
     }
 
     private fun pickMissing(releases: Map<String, List<Collection>>, seeds: Map<String, ArtistScore>, input: Input, rules: Rules): List<Pick> {
         if (input.owned.isEmpty) return emptyList()
         val recent = input.today.minusDays(input.releaseWindowDays.toLong())
-        return releases.entries
+        val picks = releases.entries
             .mapNotNull { (key, list) -> seeds[key]?.let { it to list } }
             .filter { (seed, _) -> input.owned.hasArtist(seed.name) }
             .sortedByDescending { it.first.score }
@@ -245,7 +244,7 @@ class Discovery(
                     .take(2)
                     .map { Pick(it, seed.name, "You have other music by ${seed.name}", Keys.album(it.subtitle, it.title)) }
             }
-            .take(24)
+        return Pick.once(picks).take(24)
     }
 
     private class Similar(val ref: ArtistRef, val score: Double, val because: String, val seedKey: String)
@@ -294,13 +293,15 @@ class Discovery(
             .distinctBy { it.ref.id }
     }
 
-    private fun pickAlbums(similar: List<Similar>, albums: Map<String, List<Collection>>, input: Input, rules: Rules): List<Pick> =
-        similar.mapNotNull { s ->
+    private fun pickAlbums(similar: List<Similar>, albums: Map<String, List<Collection>>, input: Input, rules: Rules): List<Pick> {
+        val picks = similar.mapNotNull { s ->
             albums[s.ref.id].orEmpty()
                 .map { it.copy(subtitle = it.subtitle ?: s.ref.name) }
                 .firstOrNull { !input.owned.hasAlbum(it.subtitle, it.title) && rules.allows(it) }
                 ?.let { Pick(it, s.ref.name, "Because you play ${s.because}", Keys.album(it.subtitle, it.title)) }
-        }.take(20)
+        }
+        return Pick.once(picks).take(20)
+    }
 
     private suspend fun releaseRadar(
         releases: List<Pick>,
@@ -452,7 +453,7 @@ class Discovery(
         /** No more new releases than this on the page, the newest. */
         const val MOST_RELEASES = 100
 
-        /** What [artists] released in the last [windowDays] that the user doesn't have, newest first. */
+        /** What [artists] released in the last [windowDays] that the user doesn't have, newest first, each once. */
         fun newReleases(
             artists: List<Pair<ArtistScore, List<Collection>>>,
             owned: Owned,
@@ -462,19 +463,20 @@ class Discovery(
         ): List<Pick> {
             val from = today.minusDays(windowDays.toLong())
             val until = today.plusDays(1)
-            return artists.flatMap { (artist, list) ->
+            // Owned or dismissed under one of its artists, a release stays away under the others, too.
+            fun hidden(pick: Pick) = owned.hasAlbum(pick.collection.subtitle, pick.collection.title) || rules.hides(pick)
+            val found = artists.flatMap { (artist, list) ->
                 list.mapNotNull { c ->
                     val date = Following.day(c) ?: return@mapNotNull null
                     if (date < from || date > until) return@mapNotNull null
                     val withArtist = c.copy(subtitle = c.subtitle ?: artist.name)
-                    if (owned.hasAlbum(withArtist.subtitle, c.title) || !rules.allows(withArtist)) return@mapNotNull null
-                    Triple(date, artist.score, Pick(withArtist, artist.name, kindLabel(c.recordType), Keys.album(withArtist.subtitle, c.title)))
+                    val pick = Pick(withArtist, artist.name, kindLabel(c.recordType), Keys.album(withArtist.subtitle, c.title))
+                    if (!hidden(pick) && !rules.allows(withArtist)) null else Triple(date, artist.score, pick)
                 }
             }
                 .sortedWith(compareByDescending<Triple<LocalDate, Double, Pick>> { it.first }.thenByDescending { it.second })
                 .map { it.third }
-                .distinctBy { it.key }
-                .take(MOST_RELEASES)
+            return Pick.once(found, ::hidden).take(MOST_RELEASES)
         }
 
         fun kindLabel(recordType: String?): String = when (recordType) {

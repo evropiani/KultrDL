@@ -229,7 +229,7 @@ fun ReleaseRow(pick: Pick, modifier: Modifier = Modifier, showArtist: Boolean = 
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Text(release.title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium, color = Kultr.colors.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                if (showArtist) Text(pick.artist, style = MaterialTheme.typography.bodySmall, color = Kultr.colors.ink2, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (showArtist) Text(pick.credit, style = MaterialTheme.typography.bodySmall, color = Kultr.colors.ink2, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(
                     listOfNotNull(pick.reason, Format.released(release.releaseDate)).joinToString(" · "),
                     style = MaterialTheme.typography.bodySmall,
